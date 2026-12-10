@@ -21,6 +21,7 @@ repositories {
 extra["springCloudVersion"] = "2026.0.0"
 
 dependencies {
+    implementation("com.preber:erp-common-web:0.0.1-SNAPSHOT")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
