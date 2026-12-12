@@ -190,7 +190,7 @@ public class WarehouseService {
             log.warn("진행 중 구매 주문 조회에 실패했습니다. warehouseId={}", warehouseId, exception);
             throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
         }
-        if (response == null || response.data() == null) {
+        if (response == null || response.data() == null || response.data().inProgress() == null) {
             throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
         }
         return response.data().inProgress();

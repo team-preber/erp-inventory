@@ -381,6 +381,20 @@ class WarehouseServiceTest {
         }
 
         @Test
+        @DisplayName("Procurement 응답에 진행 중 여부가 없으면 PURCHASE_ORDER_CHECK_UNAVAILABLE이고 비활성화하지 않는다")
+        void rejectsWhenProcurementOmitsInProgress() {
+            givenDeactivatableHq();
+            given(procurementClient.getInProgress(1L))
+                    .willReturn(new ProcurementResponse<>(200, new PurchaseOrderInProgressResponse(1L, null)));
+
+            Throwable thrown = catchThrowable(() ->
+                    warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));
+
+            assertErrorCode(thrown, WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
+            assertThat(seoul.isActive()).isTrue();
+        }
+
+        @Test
         @DisplayName("활성 지점이나 마지막 HQ 규칙에 걸리면 Procurement를 호출하지 않는다")
         void checksLocalRulesFirst() {
             givenHqs(List.of(seoul, busan));
