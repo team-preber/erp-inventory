@@ -234,7 +234,7 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("BRANCH는 BRANCH 시퀀스로 코드를 발급하고 담당 공급 창고를 연결한다")
         void createsBranchWithSupplyWarehouse() {
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            given(warehouseRepository.findByIdForShare(1L)).willReturn(Optional.of(seoul));
             given(warehouseRepository.nextBranchCodeSequence()).willReturn(81L);
 
             WarehouseSummaryResponse result = warehouseService.createWarehouse(
@@ -248,7 +248,7 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("담당 공급 창고가 없으면 SUPPLY_WAREHOUSE_NOT_FOUND이고 코드를 발급하지 않는다")
         void throwsWhenSupplyWarehouseMissing() {
-            given(warehouseRepository.findById(99L)).willReturn(Optional.empty());
+            given(warehouseRepository.findByIdForShare(99L)).willReturn(Optional.empty());
 
             Throwable thrown = catchThrowable(() -> warehouseService.createWarehouse(
                     new WarehouseCreateRequest("서대문지점", WarehouseType.BRANCH, 99L, null)));
@@ -279,8 +279,8 @@ class WarehouseServiceTest {
         @DisplayName("이름, 주소, 담당 공급 창고를 바꾼다")
         void updatesWarehouse() {
             Warehouse busan = hqWithId(2L, "WH-HQ-002", "부산 창고");
-            given(warehouseRepository.findById(10L)).willReturn(Optional.of(gangnam));
-            given(warehouseRepository.findById(2L)).willReturn(Optional.of(busan));
+            given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
+            given(warehouseRepository.findByIdForShare(2L)).willReturn(Optional.of(busan));
 
             WarehouseSummaryResponse result = warehouseService.updateWarehouse(10L,
                     new WarehouseUpdateRequest("강남 1지점", 2L, null));
@@ -294,7 +294,7 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("창고가 없으면 WAREHOUSE_NOT_FOUND")
         void throwsWhenMissing() {
-            given(warehouseRepository.findById(99L)).willReturn(Optional.empty());
+            given(warehouseRepository.findByIdForUpdate(99L)).willReturn(Optional.empty());
 
             assertErrorCode(catchThrowable(() -> warehouseService.updateWarehouse(99L,
                     new WarehouseUpdateRequest("이름", null, null))), WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
@@ -305,10 +305,21 @@ class WarehouseServiceTest {
     @DisplayName("창고 활성 상태 변경")
     class ChangeWarehouseStatus {
 
+        private final Warehouse busan = hqWithId(2L, "WH-HQ-002", "부산 창고");
+
+        private void givenHqs(List<Warehouse> hqs) {
+            given(warehouseRepository.findTypeById(1L)).willReturn(Optional.of(WarehouseType.HQ));
+            given(warehouseRepository.findAllByTypeForUpdate(WarehouseType.HQ)).willReturn(hqs);
+        }
+
         private void givenDeactivatableHq() {
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            givenHqs(List.of(seoul, busan));
             given(warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(1L)).willReturn(false);
-            given(warehouseRepository.countByTypeAndActiveTrue(WarehouseType.HQ)).willReturn(2L);
+        }
+
+        private void givenBranch() {
+            given(warehouseRepository.findTypeById(10L)).willReturn(Optional.of(WarehouseType.BRANCH));
+            given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
         }
 
         private static ProcurementResponse<PurchaseOrderInProgressResponse> inProgress(boolean inProgress) {
@@ -372,7 +383,7 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("활성 지점이나 마지막 HQ 규칙에 걸리면 Procurement를 호출하지 않는다")
         void checksLocalRulesFirst() {
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            givenHqs(List.of(seoul, busan));
             given(warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(1L)).willReturn(true);
 
             catchThrowable(() -> warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));
@@ -383,7 +394,7 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("활성 지점이 담당 공급 창고로 둔 HQ는 WAREHOUSE_HAS_ACTIVE_BRANCHES")
         void rejectsHqWithActiveBranches() {
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            givenHqs(List.of(seoul, busan));
             given(warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(1L)).willReturn(true);
 
             Throwable thrown = catchThrowable(() ->
@@ -396,9 +407,9 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("마지막 활성 HQ는 LAST_ACTIVE_HQ_WAREHOUSE")
         void rejectsLastActiveHq() {
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            busan.changeActive(false);
+            givenHqs(List.of(seoul, busan));
             given(warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(1L)).willReturn(false);
-            given(warehouseRepository.countByTypeAndActiveTrue(WarehouseType.HQ)).willReturn(1L);
 
             Throwable thrown = catchThrowable(() ->
                     warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));
@@ -411,7 +422,7 @@ class WarehouseServiceTest {
         @DisplayName("이미 비활성인 HQ를 다시 비활성화하면 검사 없이 성공한다")
         void allowsSameStateRequest() {
             seoul.changeActive(false);
-            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+            givenHqs(List.of(seoul, busan));
 
             WarehouseSummaryResponse result =
                     warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false));
@@ -423,15 +434,37 @@ class WarehouseServiceTest {
         @Test
         @DisplayName("BRANCH 비활성화는 재고나 다른 창고를 확인하지 않는다")
         void deactivatesBranch() {
-            given(warehouseRepository.findById(10L)).willReturn(Optional.of(gangnam));
+            givenBranch();
 
             WarehouseSummaryResponse result =
                     warehouseService.changeWarehouseStatus(10L, new WarehouseStatusUpdateRequest(false));
 
             assertThat(result.active()).isFalse();
             verify(warehouseRepository, never()).existsBySupplyWarehouse_IdAndActiveTrue(any());
-            verify(warehouseRepository, never()).countByTypeAndActiveTrue(any());
+            verify(warehouseRepository, never()).findAllByTypeForUpdate(any());
+            verify(warehouseRepository, never()).findByIdForShare(any());
             verifyNoInteractions(procurementClient);
+        }
+
+        @Test
+        @DisplayName("BRANCH를 다시 활성화할 때는 담당 공급 창고를 공유 락으로 다시 읽는다")
+        void locksSupplyWarehouseWhenReactivatingBranch() {
+            gangnam.changeActive(false);
+            givenBranch();
+
+            WarehouseSummaryResponse result = warehouseService.changeWarehouseStatus(10L, new WarehouseStatusUpdateRequest(true));
+
+            assertThat(result.active()).isTrue();
+            verify(warehouseRepository).findByIdForShare(1L);
+        }
+
+        @Test
+        @DisplayName("창고가 없으면 WAREHOUSE_NOT_FOUND")
+        void throwsWhenMissing() {
+            given(warehouseRepository.findTypeById(99L)).willReturn(Optional.empty());
+
+            assertErrorCode(catchThrowable(() -> warehouseService.changeWarehouseStatus(99L,
+                    new WarehouseStatusUpdateRequest(false))), WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
         }
     }
 }

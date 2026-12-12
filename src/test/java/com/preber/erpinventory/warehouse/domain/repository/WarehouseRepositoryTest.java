@@ -162,11 +162,25 @@ class WarehouseRepositoryTest {
     }
 
     @Test
+    @DisplayName("유형별 잠금 조회는 비활성 창고까지 그 유형의 창고를 id 순서로 반환한다")
+    void findsAllOfTypeInIdOrderForUpdate() {
+        assertThat(warehouseRepository.findAllByTypeForUpdate(WarehouseType.HQ))
+                .extracting(Warehouse::getCode)
+                .containsExactly("WH-HQ-001", "WH-HQ-002", "WH-HQ-003");
+    }
+
+    @Test
+    @DisplayName("창고 유형만 조회하고, 없는 창고는 빈 값이다")
+    void findsTypeById() {
+        assertThat(warehouseRepository.findTypeById(seoul.getId())).contains(WarehouseType.HQ);
+        assertThat(warehouseRepository.findTypeById(-1L)).isEmpty();
+    }
+
+    @Test
     @DisplayName("권역 창고별 담당 지점 수는 비활성 지점도 센다")
     void countsBranchesIncludingInactive() {
         assertThat(warehouseRepository.countBySupplyWarehouse_Id(seoul.getId())).isEqualTo(2);
         assertThat(warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(seoul.getId())).isTrue();
-        assertThat(warehouseRepository.countByTypeAndActiveTrue(WarehouseType.HQ)).isEqualTo(2);
     }
 
     @Test

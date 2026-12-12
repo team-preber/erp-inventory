@@ -21,6 +21,7 @@ import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementCli
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.ProcurementResponse;
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
 import feign.FeignException;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -93,7 +94,7 @@ public class WarehouseService {
 
     @Transactional
     public WarehouseSummaryResponse updateWarehouse(Long warehouseId, WarehouseUpdateRequest request) {
-        Warehouse warehouse = findWarehouse(warehouseId);
+        Warehouse warehouse = findWarehouseForUpdate(warehouseId);
         Warehouse supplyWarehouse = findSupplyWarehouse(request.supplyWarehouseId());
 
         warehouse.update(request.name(), supplyWarehouse, request.address());
@@ -105,14 +106,39 @@ public class WarehouseService {
     // HQ를 비활성화할 때만 담당 지점, 남은 활성 HQ, 진행 중 구매 주문을 확인한다. 구매 주문은 HQ에만 납품되므로 BRANCH는 확인하지 않는다.
     @Transactional
     public WarehouseSummaryResponse changeWarehouseStatus(Long warehouseId, WarehouseStatusUpdateRequest request) {
-        Warehouse warehouse = findWarehouse(warehouseId);
-        if (!request.active() && warehouse.isActive() && warehouse.isHq()) {
-            validateHqDeactivatable(warehouse);
-        }
+        WarehouseType type = warehouseRepository.findTypeById(warehouseId)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+        Warehouse warehouse = switch (type) {
+            case HQ -> lockHqForStatusChange(warehouseId, request.active());
+            case BRANCH -> lockBranchForStatusChange(warehouseId, request.active());
+        };
 
         warehouse.changeActive(request.active());
         warehouseRepository.flush();
         return WarehouseSummaryResponse.from(warehouse);
+    }
+
+    // HQ 상태 변경은 모든 HQ를 id 순서로 잠가 서로 직렬화한다.
+    // 남은 활성 HQ 수를 세고 커밋할 때까지 다른 HQ가 비활성화되거나, 이 HQ에 지점이 붙지 않는다.
+    private Warehouse lockHqForStatusChange(Long warehouseId, boolean active) {
+        List<Warehouse> hqs = warehouseRepository.findAllByTypeForUpdate(WarehouseType.HQ);
+        Warehouse hq = hqs.stream()
+                .filter(warehouse -> warehouse.getId().equals(warehouseId))
+                .findFirst()
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+        if (!active && hq.isActive()) {
+            validateHqDeactivatable(hq, hqs);
+        }
+        return hq;
+    }
+
+    // 재활성화할 지점의 공급 HQ에 공유 락을 걸어, 검증한 뒤 커밋할 때까지 그 HQ가 비활성화되지 않게 한다.
+    private Warehouse lockBranchForStatusChange(Long warehouseId, boolean active) {
+        Warehouse branch = findWarehouseForUpdate(warehouseId);
+        if (active) {
+            warehouseRepository.findByIdForShare(branch.getSupplyWarehouse().getId());
+        }
+        return branch;
     }
 
     private Warehouse findWarehouse(Long warehouseId) {
@@ -120,12 +146,18 @@ public class WarehouseService {
                 .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
     }
 
+    private Warehouse findWarehouseForUpdate(Long warehouseId) {
+        return warehouseRepository.findByIdForUpdate(warehouseId)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+    }
+
     // 요청에 담당 공급 창고가 없으면 null. 관계 규칙(유형, 활성)은 Warehouse가 검증한다.
+    // 공유 락으로 읽어, 검증한 뒤 커밋할 때까지 공급 HQ가 비활성화되지 않게 한다.
     private Warehouse findSupplyWarehouse(Long supplyWarehouseId) {
         if (supplyWarehouseId == null) {
             return null;
         }
-        return warehouseRepository.findById(supplyWarehouseId)
+        return warehouseRepository.findByIdForShare(supplyWarehouseId)
                 .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.SUPPLY_WAREHOUSE_NOT_FOUND));
     }
 
@@ -136,11 +168,11 @@ public class WarehouseService {
         };
     }
 
-    private void validateHqDeactivatable(Warehouse warehouse) {
+    private void validateHqDeactivatable(Warehouse warehouse, List<Warehouse> lockedHqs) {
         if (warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(warehouse.getId())) {
             throw new WarehouseException(WarehouseErrorCode.WAREHOUSE_HAS_ACTIVE_BRANCHES);
         }
-        if (warehouseRepository.countByTypeAndActiveTrue(WarehouseType.HQ) <= 1) {
+        if (lockedHqs.stream().filter(Warehouse::isActive).count() <= 1) {
             throw new WarehouseException(WarehouseErrorCode.LAST_ACTIVE_HQ_WAREHOUSE);
         }
         if (hasInProgressPurchaseOrders(warehouse.getId())) {
