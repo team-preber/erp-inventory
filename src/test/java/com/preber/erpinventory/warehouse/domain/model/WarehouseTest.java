@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
+import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,19 @@ class WarehouseTest {
         @DisplayName("일련번호를 최소 3자리로 0을 채우고 999를 넘으면 자르지 않고 자리수를 늘린다")
         void padsToThreeDigitsWithoutTruncating(WarehouseType type, long sequence, String expected) {
             assertThat(type.codeOf(sequence)).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("기본 로케일이 다른 숫자를 쓰는 로케일이어도 ASCII 숫자로 만든다")
+        void usesAsciiDigitsRegardlessOfDefaultLocale() {
+            Locale original = Locale.getDefault(Locale.Category.FORMAT);
+            try {
+                Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+
+                assertThat(WarehouseType.HQ.codeOf(1)).isEqualTo("WH-HQ-001");
+            } finally {
+                Locale.setDefault(Locale.Category.FORMAT, original);
+            }
         }
     }
 
