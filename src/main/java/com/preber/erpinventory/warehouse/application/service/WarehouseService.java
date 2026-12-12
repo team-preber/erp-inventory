@@ -1,0 +1,166 @@
+package com.preber.erpinventory.warehouse.application.service;
+
+import com.preber.erpcommon.web.request.PageRequestFactory;
+import com.preber.erpcommon.web.request.SortParser;
+import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpcommon.web.response.PageResponse;
+import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
+import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
+import com.preber.erpinventory.warehouse.api.dto.request.WarehouseStatusUpdateRequest;
+import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
+import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
+import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
+import com.preber.erpinventory.warehouse.domain.model.Warehouse;
+import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
+import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
+import com.preber.erpinventory.warehouse.domain.repository.WarehouseSearchCondition;
+import com.preber.erpinventory.warehouse.domain.repository.WarehouseSortField;
+import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
+import com.preber.erpinventory.warehouse.exception.WarehouseException;
+import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementClient;
+import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.ProcurementResponse;
+import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
+import feign.FeignException;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class WarehouseService {
+
+    private final WarehouseRepository warehouseRepository;
+    private final ProcurementClient procurementClient;
+
+    public PageResponse<WarehouseSummaryResponse> getWarehouses(WarehouseSearchRequest request) {
+        SortSpec<WarehouseSortField> sort =
+                SortParser.parse(request.sort(), WarehouseSortField.class, WarehouseSortField.CODE);
+        PageRequest page = PageRequestFactory.of(request.page(), request.size());
+        WarehouseSearchCondition condition = new WarehouseSearchCondition(
+                request.keyword(), request.type(), request.active(), request.supplyWarehouseId());
+
+        Page<WarehouseSummaryResponse> warehouses = warehouseRepository.search(condition, sort, page)
+                .map(WarehouseSummaryResponse::from);
+
+        return PageResponse.from(warehouses);
+    }
+
+    // HQ 상세에만 담당 지점 창고 수(활성, 비활성 포함)를 넣는다.
+    public WarehouseResponse getWarehouse(Long warehouseId) {
+        Warehouse warehouse = findWarehouse(warehouseId);
+        if (!warehouse.isHq()) {
+            return WarehouseResponse.of(warehouse, null);
+        }
+        return WarehouseResponse.of(warehouse, warehouseRepository.countBySupplyWarehouse_Id(warehouseId));
+    }
+
+    // 지점 역할이면 인증 정보의 창고 ID에 해당하는 BRANCH 창고를 비활성이어도 반환한다.
+    // 창고가 없거나 HQ 창고이면 소속 창고를 찾지 못한 것으로 본다.
+    // 본사 역할(ADMIN, HQ_MANAGER, HQ_STAFF)은 창고에 소속되지 않으므로 null을 반환한다.
+    public WarehouseSummaryResponse getMyWarehouse(boolean branchUser, Long warehouseId) {
+        if (!branchUser) {
+            return null;
+        }
+        if (warehouseId == null) {
+            throw new WarehouseException(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND);
+        }
+        return warehouseRepository.findById(warehouseId)
+                .filter(warehouse -> warehouse.getType() == WarehouseType.BRANCH)
+                .map(WarehouseSummaryResponse::from)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND));
+    }
+
+    // 코드는 유형별 시퀀스로 발급하므로 동시 등록에도 겹치지 않는다. DB UNIQUE는 최종 방어선이다.
+    @Transactional
+    public WarehouseSummaryResponse createWarehouse(WarehouseCreateRequest request) {
+        Warehouse supplyWarehouse = findSupplyWarehouse(request.supplyWarehouseId());
+        Warehouse warehouse = Warehouse.builder()
+                .code(request.type().codeOf(nextCodeSequence(request.type())))
+                .name(request.name())
+                .type(request.type())
+                .supplyWarehouse(supplyWarehouse)
+                .address(request.address())
+                .build();
+
+        warehouseRepository.save(warehouse);
+        return WarehouseSummaryResponse.from(warehouse);
+    }
+
+    @Transactional
+    public WarehouseSummaryResponse updateWarehouse(Long warehouseId, WarehouseUpdateRequest request) {
+        Warehouse warehouse = findWarehouse(warehouseId);
+        Warehouse supplyWarehouse = findSupplyWarehouse(request.supplyWarehouseId());
+
+        warehouse.update(request.name(), supplyWarehouse, request.address());
+        warehouseRepository.flush();
+        return WarehouseSummaryResponse.from(warehouse);
+    }
+
+    // 같은 상태로 다시 요청해도 성공한다. 재고가 남아 있어도 비활성화할 수 있다.
+    // HQ를 비활성화할 때만 담당 지점, 남은 활성 HQ, 진행 중 구매 주문을 확인한다. 구매 주문은 HQ에만 납품되므로 BRANCH는 확인하지 않는다.
+    @Transactional
+    public WarehouseSummaryResponse changeWarehouseStatus(Long warehouseId, WarehouseStatusUpdateRequest request) {
+        Warehouse warehouse = findWarehouse(warehouseId);
+        if (!request.active() && warehouse.isActive() && warehouse.isHq()) {
+            validateHqDeactivatable(warehouse);
+        }
+
+        warehouse.changeActive(request.active());
+        warehouseRepository.flush();
+        return WarehouseSummaryResponse.from(warehouse);
+    }
+
+    private Warehouse findWarehouse(Long warehouseId) {
+        return warehouseRepository.findById(warehouseId)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+    }
+
+    // 요청에 담당 공급 창고가 없으면 null. 관계 규칙(유형, 활성)은 Warehouse가 검증한다.
+    private Warehouse findSupplyWarehouse(Long supplyWarehouseId) {
+        if (supplyWarehouseId == null) {
+            return null;
+        }
+        return warehouseRepository.findById(supplyWarehouseId)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.SUPPLY_WAREHOUSE_NOT_FOUND));
+    }
+
+    private long nextCodeSequence(WarehouseType type) {
+        return switch (type) {
+            case HQ -> warehouseRepository.nextHqCodeSequence();
+            case BRANCH -> warehouseRepository.nextBranchCodeSequence();
+        };
+    }
+
+    private void validateHqDeactivatable(Warehouse warehouse) {
+        if (warehouseRepository.existsBySupplyWarehouse_IdAndActiveTrue(warehouse.getId())) {
+            throw new WarehouseException(WarehouseErrorCode.WAREHOUSE_HAS_ACTIVE_BRANCHES);
+        }
+        if (warehouseRepository.countByTypeAndActiveTrue(WarehouseType.HQ) <= 1) {
+            throw new WarehouseException(WarehouseErrorCode.LAST_ACTIVE_HQ_WAREHOUSE);
+        }
+        if (hasInProgressPurchaseOrders(warehouse.getId())) {
+            throw new WarehouseException(WarehouseErrorCode.WAREHOUSE_HAS_IN_PROGRESS_PURCHASE_ORDERS);
+        }
+    }
+
+    // Procurement에 진행 중 구매 주문이 있는지 묻는다. 조회만 하므로 실패해도 되돌릴 원격 작업이 없다.
+    // 응답을 받지 못하면 주문이 없다고 가정하지 않고 비활성화를 막는다.
+    private boolean hasInProgressPurchaseOrders(Long warehouseId) {
+        ProcurementResponse<PurchaseOrderInProgressResponse> response;
+        try {
+            response = procurementClient.getInProgress(warehouseId);
+        } catch (FeignException exception) {
+            log.warn("진행 중 구매 주문 조회에 실패했습니다. warehouseId={}", warehouseId, exception);
+            throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
+        }
+        if (response == null || response.data() == null) {
+            throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
+        }
+        return response.data().inProgress();
+    }
+}
