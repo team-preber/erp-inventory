@@ -75,7 +75,7 @@ public class StockMovement extends BaseCreatedTimeEntity {
 
     @Builder
     private StockMovement(Stock stock, StockMovementType movementType, long deltaQuantity,
-                          long previousQuantity, long newQuantity, StockReferenceType referenceType,
+                          long previousQuantity, StockReferenceType referenceType,
                           String referenceNumber, Integer referenceLineNumber, String reason, String memo,
                           StockInputMethod inputMethod, Long unitPrice,
                           Long actorUserId, String idempotencyKey) {
@@ -83,7 +83,7 @@ public class StockMovement extends BaseCreatedTimeEntity {
         this.movementType = movementType;
         this.deltaQuantity = deltaQuantity;
         this.previousQuantity = previousQuantity;
-        this.newQuantity = newQuantity;
+        this.newQuantity = previousQuantity + deltaQuantity;
         this.referenceType = referenceType;
         this.referenceNumber = referenceNumber;
         this.referenceLineNumber = referenceLineNumber;
@@ -93,5 +93,9 @@ public class StockMovement extends BaseCreatedTimeEntity {
         this.unitPrice = unitPrice;
         this.actorUserId = actorUserId;
         this.idempotencyKey = idempotencyKey;
+    }
+
+    public StockMovementResponseType getResponseType() {
+        return StockMovementResponseType.of(movementType, referenceType, deltaQuantity);
     }
 }
