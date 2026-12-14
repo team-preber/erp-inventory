@@ -17,7 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Item 서비스(INT-01)에서 부품 정보를 읽는다. 재고 DB는 부품명과 안전재고를 저장하지 않는다.
+ * Item 서비스의 부품 일괄 조회로 부품 정보를 읽는다. 재고 DB는 부품명과 안전재고를 저장하지 않는다.
  * 조회만 하므로 실패해도 되돌릴 원격 작업이 없다. 응답을 받지 못하면 부품이 없다고 가정하지 않고 503으로 막는다.
  */
 @Slf4j
@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class StockItemReader {
 
-    // 한 번에 보내는 ID 수. INT-01은 상한이 없지만 요청 본문이 너무 커지지 않게 Item의 조회 단위에 맞춰 나눈다.
+    // 한 번에 보내는 ID 수. 부품 일괄 조회는 상한이 없지만 요청 본문이 너무 커지지 않게 Item의 조회 단위에 맞춰 나눈다.
     private static final int BATCH_SIZE = 1000;
 
     private final ItemClient itemClient;

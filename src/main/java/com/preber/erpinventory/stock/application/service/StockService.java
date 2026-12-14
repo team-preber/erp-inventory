@@ -138,7 +138,7 @@ public class StockService {
     }
 
     // 범위 검사를 창고 존재 확인보다 먼저 해 지점 역할에게 소속 외 창고의 존재 여부를 드러내지 않는다.
-    // Item을 호출하지 않으므로 부품 존재와 활성 여부는 확인하지 않는다. 조정(IV-05)이 다시 검증한다.
+    // Item을 호출하지 않으므로 부품 존재와 활성 여부는 확인하지 않는다. 재고 조정이 다시 검증한다.
     public CurrentStockResponse getCurrentStock(CurrentStockSearchRequest request, AuthenticatedUser user) {
         StockAccessScope.of(user).validateAccess(request.warehouseId());
         if (!warehouseRepository.existsById(request.warehouseId())) {

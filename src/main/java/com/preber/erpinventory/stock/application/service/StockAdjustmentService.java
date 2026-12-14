@@ -30,7 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 수동 재고 조정(IV-05). 재고 변경과 ADJUST 원장 저장을 하나의 로컬 트랜잭션에서 처리한다.
+ * 수동 재고 조정. 재고 변경과 ADJUST 원장 저장을 하나의 로컬 트랜잭션에서 처리한다.
  * 부품 정보는 Item 서비스 호출이므로 트랜잭션 밖에서 먼저 읽고, 재고 변경만 TransactionTemplate으로 묶는다.
  * 같은 Idempotency-Key 재시도는 저장된 원장과 비교해 같으면 다시 조정하지 않고 최신 재고 요약을 돌려준다.
  */
