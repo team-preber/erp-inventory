@@ -120,18 +120,18 @@ class StockControllerTest {
     class GetStocks {
 
         @Test
-        @DisplayName("검색 조건과 인증 사용자를 서비스에 넘기고 페이지 응답을 200으로 반환한다")
-        void bindsConditionsAndReturnsPage() {
+        @DisplayName("검색 조건과 인증 사용자를 서비스에 넘기고 두 번째 페이지 응답을 반환한다")
+        void bindsConditionsAndReturnsSecondPage() {
             given(stockService.getStocks(any(), any())).willReturn(PageResponse.from(
-                    new PageImpl<>(List.of(summary()), PageRequest.of(0, 20), 1)));
+                    new PageImpl<>(List.of(summary()), PageRequest.of(1, 20), 21)));
 
             MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks")
                     .param("keyword", "  엔진  ")
                     .param("warehouseIds", "1", "2")
-                    .param("status", "LOW")
-                    .param("page", "0")
+                    .param("status", "NORMAL")
+                    .param("page", "1")
                     .param("size", "20")
-                    .param("sort", "shortagePriority,asc"))
+                    .param("sort", "shortagePriority,desc"))
                     .exchange();
 
             assertThat(result).hasStatusOk();
@@ -139,9 +139,13 @@ class StockControllerTest {
             assertThat(result).bodyJson().extractingPath("$.data.content[0].status").isEqualTo("NORMAL");
             assertThat(result).bodyJson().extractingPath("$.data.content[0].lastAdjustedAt")
                     .isEqualTo("2026-12-07T01:30:00Z");
-            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(1);
-            verify(stockService).getStocks(new StockSearchRequest("엔진", List.of(1L, 2L), StockStatus.LOW, 0, 20,
-                    "shortagePriority,asc"), ADMIN);
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(20);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(21);
+            assertThat(result).bodyJson().extractingPath("$.data.totalPages").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.hasNext").isEqualTo(false);
+            verify(stockService).getStocks(new StockSearchRequest("엔진", List.of(1L, 2L), StockStatus.NORMAL, 1, 20,
+                    "shortagePriority,desc"), ADMIN);
         }
 
         @ParameterizedTest(name = "{0}")

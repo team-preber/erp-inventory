@@ -49,11 +49,15 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -109,11 +113,11 @@ class StockServiceTest {
     class GetStocks {
 
         private final List<StockListRow> rows = List.of(
-                row(1, 10, "ENG-OIL-01", 1, "서울 창고", 0, null),
-                row(2, 11, "BRK-PAD-01", 1, "서울 창고", 30, Instant.parse("2026-12-01T00:00:00Z")),
-                row(3, 12, "FLT-AIR-01", 1, "서울 창고", 300, Instant.parse("2026-12-03T00:00:00Z")),
                 row(4, 10, "ENG-OIL-01", 2, "부산 창고", 50, Instant.parse("2026-12-03T00:00:00Z")),
-                row(5, 99, "OLD-PART-99", 2, "부산 창고", 5, null));
+                row(2, 11, "BRK-PAD-01", 1, "서울 창고", 30, Instant.parse("2026-12-01T00:00:00Z")),
+                row(1, 10, "ENG-OIL-01", 1, "서울 창고", 0, null),
+                row(5, 99, "OLD-PART-99", 2, "부산 창고", 5, null),
+                row(3, 12, "FLT-AIR-01", 1, "서울 창고", 300, Instant.parse("2026-12-03T00:00:00Z")));
         private final Map<Long, ItemResponse> items = Map.of(
                 10L, item(10, "ENG-OIL-01", "엔진오일", 50, true),
                 11L, item(11, "BRK-PAD-01", "브레이크 패드", 40, true),
@@ -155,25 +159,64 @@ class StockServiceTest {
                     .extracting(StockSummaryResponse::id).containsExactly(1L);
         }
 
-        @Test
-        @DisplayName("상태 정렬은 없음, 부족, 정상, 과잉 순서이고 동률은 id 오름차순이다")
-        void sortsByStatus() {
-            assertThat(getStocks(search(null, null, null, null, "status,asc")).getContent())
-                    .extracting(StockSummaryResponse::id).containsExactly(1L, 2L, 4L, 5L, 3L);
+        static Stream<Arguments> sortCases() {
+            return Stream.of(
+                    Arguments.of("itemSku,asc", List.of(2L, 1L, 4L, 3L, 5L)),
+                    Arguments.of("itemSku,desc", List.of(5L, 3L, 1L, 4L, 2L)),
+                    Arguments.of("itemName,asc", List.of(2L, 3L, 1L, 4L, 5L)),
+                    Arguments.of("itemName,desc", List.of(1L, 4L, 3L, 2L, 5L)),
+                    Arguments.of("warehouseName,asc", List.of(4L, 5L, 1L, 2L, 3L)),
+                    Arguments.of("warehouseName,desc", List.of(1L, 2L, 3L, 4L, 5L)),
+                    Arguments.of("currentQuantity,asc", List.of(1L, 5L, 2L, 4L, 3L)),
+                    Arguments.of("currentQuantity,desc", List.of(3L, 4L, 2L, 5L, 1L)),
+                    Arguments.of("safetyQuantity,asc", List.of(5L, 2L, 1L, 4L, 3L)),
+                    Arguments.of("safetyQuantity,desc", List.of(3L, 1L, 4L, 2L, 5L)),
+                    Arguments.of("status,asc", List.of(1L, 2L, 4L, 5L, 3L)),
+                    Arguments.of("status,desc", List.of(3L, 4L, 5L, 2L, 1L)),
+                    Arguments.of("lastAdjustedAt,asc", List.of(2L, 3L, 4L, 1L, 5L)),
+                    Arguments.of("lastAdjustedAt,desc", List.of(4L, 3L, 2L, 5L, 1L)),
+                    Arguments.of("shortagePriority,asc", List.of(1L, 2L, 4L, 5L, 3L)),
+                    Arguments.of("shortagePriority,desc", List.of(3L, 5L, 4L, 2L, 1L)));
         }
 
-        @Test
-        @DisplayName("최근 조정일 내림차순은 조정 이력이 없는 행을 마지막에 두고 동률은 id 내림차순이다")
-        void sortsByLastAdjustedAtDescending() {
-            assertThat(getStocks(search(null, null, null, null, "lastAdjustedAt,desc")).getContent())
-                    .extracting(StockSummaryResponse::id).containsExactly(4L, 3L, 2L, 5L, 1L);
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("허용된 정렬 필드의 양방향 순서와 동률 및 누락 값의 순서를 적용한다")
+        void sortsByRequestedFieldAndDirection(String sort, List<Long> expectedIds) {
+            PageResponse<StockSummaryResponse> result = getStocks(search(null, null, null, null, sort));
+
+            assertThat(result.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactlyElementsOf(expectedIds);
         }
 
-        @Test
-        @DisplayName("최근 조정일 오름차순도 조정 이력이 없는 행을 마지막에 둔다")
-        void sortsByLastAdjustedAtAscending() {
-            assertThat(getStocks(search(null, null, null, null, "lastAdjustedAt,asc")).getContent())
-                    .extracting(StockSummaryResponse::id).containsExactly(2L, 3L, 4L, 1L, 5L);
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("정렬한 결과에서 첫 번째 페이지를 반환한다")
+        void returnsFirstPageAfterSorting(String sort, List<Long> expectedIds) {
+            PageResponse<StockSummaryResponse> page = getStocks(search(null, null, 0, 2, sort));
+
+            assertThat(page.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactlyElementsOf(expectedIds.subList(0, 2));
+            assertThat(page.getPage()).isZero();
+            assertThat(page.getSize()).isEqualTo(2);
+            assertThat(page.getTotalElements()).isEqualTo(5);
+            assertThat(page.getTotalPages()).isEqualTo(3);
+            assertThat(page.isHasNext()).isTrue();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("정렬한 결과에서 두 번째 페이지를 반환한다")
+        void returnsSecondPageAfterSorting(String sort, List<Long> expectedIds) {
+            PageResponse<StockSummaryResponse> page = getStocks(search(null, null, 1, 2, sort));
+
+            assertThat(page.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactlyElementsOf(expectedIds.subList(2, 4));
+            assertThat(page.getPage()).isEqualTo(1);
+            assertThat(page.getSize()).isEqualTo(2);
+            assertThat(page.getTotalElements()).isEqualTo(5);
+            assertThat(page.getTotalPages()).isEqualTo(3);
+            assertThat(page.isHasNext()).isTrue();
         }
 
         @Test
@@ -191,18 +234,26 @@ class StockServiceTest {
         }
 
         @Test
-        @DisplayName("모든 조건을 적용한 뒤 페이지를 나누고, 범위 밖 페이지는 빈 content에 전체 건수를 유지한다")
-        void pagesAfterFiltering() {
-            PageResponse<StockSummaryResponse> second = getStocks(search(null, null, 1, 2, "itemSku,asc"));
+        @DisplayName("상태 필터 적용 후 마지막 페이지에 남은 행과 필터링된 전체 건수를 반환한다")
+        void returnsLastPageAfterFiltering() {
+            PageResponse<StockSummaryResponse> last = getStocks(search(null, StockStatus.NORMAL, 1, 1,
+                    "currentQuantity,asc"));
 
-            assertThat(second.getContent()).extracting(StockSummaryResponse::itemSku)
-                    .containsExactly("ENG-OIL-01", "FLT-AIR-01");
-            assertThat(second.getTotalElements()).isEqualTo(5);
-            assertThat(second.getTotalPages()).isEqualTo(3);
+            assertThat(last.getContent()).extracting(StockSummaryResponse::id).containsExactly(4L);
+            assertThat(last.getTotalElements()).isEqualTo(2);
+            assertThat(last.getTotalPages()).isEqualTo(2);
+            assertThat(last.isHasNext()).isFalse();
+        }
 
-            PageResponse<StockSummaryResponse> outOfRange = stockService.getStocks(search(null, null, 9, 2, null), ADMIN);
+        @Test
+        @DisplayName("범위 밖 페이지는 빈 목록을 반환하고 전체 건수를 유지한다")
+        void returnsEmptyPageOutsideResultRange() {
+            PageResponse<StockSummaryResponse> outOfRange = getStocks(search(null, null, 9, 2, null));
+
             assertThat(outOfRange.getContent()).isEmpty();
             assertThat(outOfRange.getTotalElements()).isEqualTo(5);
+            assertThat(outOfRange.getTotalPages()).isEqualTo(3);
+            assertThat(outOfRange.isHasNext()).isFalse();
         }
 
         @Test
