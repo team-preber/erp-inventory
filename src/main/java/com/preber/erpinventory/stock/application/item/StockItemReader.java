@@ -1,0 +1,67 @@
+package com.preber.erpinventory.stock.application.item;
+
+import com.preber.erpinventory.stock.exception.StockErrorCode;
+import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.stock.infra.client.item.ItemClient;
+import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemServiceResponse;
+import feign.FeignException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+/**
+ * Item 서비스(INT-01)에서 부품 정보를 읽는다. 재고 DB는 부품명과 안전재고를 저장하지 않는다.
+ * 조회만 하므로 실패해도 되돌릴 원격 작업이 없다. 응답을 받지 못하면 부품이 없다고 가정하지 않고 503으로 막는다.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class StockItemReader {
+
+    // 한 번에 보내는 ID 수. INT-01은 상한이 없지만 요청 본문이 너무 커지지 않게 Item의 조회 단위에 맞춰 나눈다.
+    private static final int BATCH_SIZE = 1000;
+
+    private final ItemClient itemClient;
+
+    // 찾은 부품만 담는다. 없는 부품 ID는 결과에 없다.
+    public Map<Long, ItemResponse> readItems(Collection<Long> itemIds) {
+        List<Long> distinctIds = itemIds.stream().distinct().toList();
+        Map<Long, ItemResponse> items = new HashMap<>();
+        for (int from = 0; from < distinctIds.size(); from += BATCH_SIZE) {
+            List<Long> batch = new ArrayList<>(distinctIds.subList(from, Math.min(from + BATCH_SIZE, distinctIds.size())));
+            for (ItemResponse item : requestItems(batch)) {
+                items.put(item.id(), item);
+            }
+        }
+        return items;
+    }
+
+    public ItemResponse readItem(Long itemId) {
+        ItemResponse item = readItems(List.of(itemId)).get(itemId);
+        if (item == null) {
+            throw new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND);
+        }
+        return item;
+    }
+
+    private List<ItemResponse> requestItems(List<Long> itemIds) {
+        ItemServiceResponse<List<ItemResponse>> response;
+        try {
+            response = itemClient.getItems(new ItemBatchRequest(itemIds));
+        } catch (FeignException exception) {
+            log.warn("부품 일괄 조회에 실패했습니다. itemIds={}", itemIds, exception);
+            throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        }
+        if (response == null || response.data() == null) {
+            throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        }
+        return response.data();
+    }
+}
