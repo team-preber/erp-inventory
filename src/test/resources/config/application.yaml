@@ -1,0 +1,8 @@
+# 테스트 전용 설정. classpath:/config/application.yaml은 main의 application.yaml을 대체하지 않고 그 위에 덮어쓴다.
+# JWT 공개키는 erp-common-security test-fixtures의 테스트 키를 쓴다(TestTokenFactory.PUBLIC_KEY_LOCATION과 같은 값).
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: classpath:erp-security-test/test-public.pem
