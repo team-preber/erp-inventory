@@ -89,16 +89,8 @@ public class Warehouse extends BaseTimeEntity {
 
     // HQ는 담당 공급 창고가 없어야 하고, BRANCH는 활성 HQ 창고를 지정해야 한다.
     private static void validateSupplyWarehouse(WarehouseType type, Warehouse supplyWarehouse) {
-        if (type == WarehouseType.HQ) {
-            if (supplyWarehouse != null) {
-                throw new WarehouseException(WarehouseErrorCode.INVALID_SUPPLY_WAREHOUSE);
-            }
-            return;
-        }
-        if (supplyWarehouse == null || !supplyWarehouse.isHq()) {
-            throw new WarehouseException(WarehouseErrorCode.INVALID_SUPPLY_WAREHOUSE);
-        }
-        if (!supplyWarehouse.isActive()) {
+        type.validateSupplyType(supplyWarehouse == null ? null : supplyWarehouse.getType());
+        if (supplyWarehouse != null && !supplyWarehouse.isActive()) {
             throw new WarehouseException(WarehouseErrorCode.SUPPLY_WAREHOUSE_INACTIVE);
         }
     }

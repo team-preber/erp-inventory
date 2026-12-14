@@ -280,6 +280,7 @@ class WarehouseServiceTest {
         void updatesWarehouse() {
             Warehouse busan = hqWithId(2L, "WH-HQ-002", "부산 창고");
             given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
+            given(warehouseRepository.findTypeById(2L)).willReturn(Optional.of(WarehouseType.HQ));
             given(warehouseRepository.findByIdForShare(2L)).willReturn(Optional.of(busan));
 
             WarehouseSummaryResponse result = warehouseService.updateWarehouse(10L,
@@ -289,6 +290,39 @@ class WarehouseServiceTest {
             assertThat(result.address()).isNull();
             assertThat(result.supplyWarehouseId()).isEqualTo(2L);
             verify(warehouseRepository).flush();
+        }
+
+        @Test
+        @DisplayName("HQ에 담당 공급 창고를 지정하면 공급 창고를 잠그지 않고 INVALID_SUPPLY_WAREHOUSE")
+        void rejectsSupplyForHqBeforeLocking() {
+            given(warehouseRepository.findByIdForUpdate(1L)).willReturn(Optional.of(seoul));
+            given(warehouseRepository.findTypeById(2L)).willReturn(Optional.of(WarehouseType.HQ));
+
+            assertErrorCode(catchThrowable(() -> warehouseService.updateWarehouse(1L,
+                    new WarehouseUpdateRequest("서울 창고", 2L, null))), WarehouseErrorCode.INVALID_SUPPLY_WAREHOUSE);
+            verify(warehouseRepository, never()).findByIdForShare(any());
+        }
+
+        @Test
+        @DisplayName("BRANCH의 담당 공급 창고가 HQ가 아니면 공급 창고를 잠그지 않고 INVALID_SUPPLY_WAREHOUSE")
+        void rejectsNonHqSupplyBeforeLocking() {
+            given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
+            given(warehouseRepository.findTypeById(11L)).willReturn(Optional.of(WarehouseType.BRANCH));
+
+            assertErrorCode(catchThrowable(() -> warehouseService.updateWarehouse(10L,
+                    new WarehouseUpdateRequest("강남지점", 11L, null))), WarehouseErrorCode.INVALID_SUPPLY_WAREHOUSE);
+            verify(warehouseRepository, never()).findByIdForShare(any());
+        }
+
+        @Test
+        @DisplayName("담당 공급 창고가 없으면 SUPPLY_WAREHOUSE_NOT_FOUND")
+        void throwsWhenSupplyMissing() {
+            given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
+            given(warehouseRepository.findTypeById(99L)).willReturn(Optional.empty());
+
+            assertErrorCode(catchThrowable(() -> warehouseService.updateWarehouse(10L,
+                    new WarehouseUpdateRequest("강남지점", 99L, null))), WarehouseErrorCode.SUPPLY_WAREHOUSE_NOT_FOUND);
+            verify(warehouseRepository, never()).findByIdForShare(any());
         }
 
         @Test

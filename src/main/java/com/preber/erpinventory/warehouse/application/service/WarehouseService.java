@@ -95,6 +95,7 @@ public class WarehouseService {
     @Transactional
     public WarehouseSummaryResponse updateWarehouse(Long warehouseId, WarehouseUpdateRequest request) {
         Warehouse warehouse = findWarehouseForUpdate(warehouseId);
+        validateSupplyWarehouseType(warehouse.getType(), request.supplyWarehouseId());
         Warehouse supplyWarehouse = findSupplyWarehouse(request.supplyWarehouseId());
 
         warehouse.update(request.name(), supplyWarehouse, request.address());
@@ -149,6 +150,18 @@ public class WarehouseService {
     private Warehouse findWarehouseForUpdate(Long warehouseId) {
         return warehouseRepository.findByIdForUpdate(warehouseId)
                 .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+    }
+
+    // 공급 창고를 잠그기 전에 관계 유형을 확인한다. 정상 요청은 지점 다음 HQ 순서로 잠그는데,
+    // 잘못된 요청이 HQ 다음 다른 창고 순서로 잠그면 HQ 상태 변경이나 지점 수정과 교착할 수 있다.
+    // 유형은 바뀌지 않으므로 잠금 없이 읽는다. 활성 여부는 공유 락으로 읽은 뒤 Warehouse가 검증한다.
+    private void validateSupplyWarehouseType(WarehouseType type, Long supplyWarehouseId) {
+        if (supplyWarehouseId == null) {
+            return;
+        }
+        WarehouseType supplyType = warehouseRepository.findTypeById(supplyWarehouseId)
+                .orElseThrow(() -> new WarehouseException(WarehouseErrorCode.SUPPLY_WAREHOUSE_NOT_FOUND));
+        type.validateSupplyType(supplyType);
     }
 
     // 요청에 담당 공급 창고가 없으면 null. 관계 규칙(유형, 활성)은 Warehouse가 검증한다.

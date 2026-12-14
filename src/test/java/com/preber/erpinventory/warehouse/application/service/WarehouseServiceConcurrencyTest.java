@@ -197,71 +197,128 @@ class WarehouseServiceConcurrencyTest {
         }
     }
 
+    @Nested
+    @DisplayName("잘못된 공급 창고를 지정한 HQ 수정")
+    class InvalidSupplyForHq {
+
+        // HQ 상태 변경은 HQ를 id 순서로 잠그는데, 공급 창고를 잠근 뒤 관계를 검증하면 HQ B, HQ A 순서로 잠가 교착할 수 있다.
+        @Test
+        @DisplayName("공급 창고로 지정한 HQ가 잠겨 있어도 기다리지 않고 INVALID_SUPPLY_WAREHOUSE로 실패한다")
+        void rejectsWithoutWaitingForSupplyLock() throws Exception {
+            Warehouse locked = save(hq(uniqueCode(), "LOCKED"));
+            Warehouse target = save(hq(uniqueCode(), "TARGET"));
+
+            Throwable failure = runWithoutWaitingFor(() -> rename(locked, "LOCKED AFTER"),
+                    () -> warehouseService.updateWarehouse(target.getId(),
+                            new WarehouseUpdateRequest("TARGET", locked.getId(), null)));
+
+            assertErrorCode(failure, WarehouseErrorCode.INVALID_SUPPLY_WAREHOUSE);
+            assertThat(reload(target).getSupplyWarehouse()).isNull();
+        }
+    }
+
     // first의 트랜잭션을 커밋하지 않고 붙잡아 둔 채 second를 시작한다.
     // second가 행 락을 기다리는 것을 확인한 뒤 first를 커밋하고, second의 실패(성공이면 null)를 돌려준다.
     // 트랜잭션 간 경합을 확실하게 제어하기 위해 사용한다.
     private Throwable runWhileHolding(Runnable first, Runnable second) throws Exception {
-        CompletableFuture<Integer> firstReady = new CompletableFuture<>();
-        CompletableFuture<Integer> secondReady = new CompletableFuture<>();
         CountDownLatch release = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            // 서비스의 @Transactional은 바깥 트랜잭션에 합류하므로, first가 잡은 락은 release될 때까지 커밋되지 않고 유지된다.
-            // 트랜잭션 시작부터 커밋까지의 실패를 firstReady로 넘겨, 메인 스레드가 타임아웃까지 기다리지 않고 바로 실패하게 한다.
-            Future<?> holder = executor.submit(() -> {
-                try {
-                    transactionTemplate.executeWithoutResult(status -> {
-                        int pid = currentPid();
-                        first.run();
-                        firstReady.complete(pid);
-                        awaitRelease(release);
-                    });
-                } catch (RuntimeException | Error failure) {
-                    firstReady.completeExceptionally(failure);
-                    throw failure;
-                }
-            });
-            int firstPid = firstReady.get(STEP_TIMEOUT_SECONDS, SECONDS);
-
-            // second의 실패는 검증 대상이므로 던지지 않고 결과로 돌려준다.
-            // pid는 second를 실행하기 전에 알려야, second가 락에서 멈춘 동안 메인 스레드가 대기 상태를 조회할 수 있다.
-            Future<Throwable> waiter = executor.submit(() -> {
-                try {
-                    transactionTemplate.executeWithoutResult(status -> {
-                        secondReady.complete(currentPid());
-                        second.run();
-                    });
-                    return null;
-                } catch (RuntimeException failure) {
-                    secondReady.completeExceptionally(failure);
-                    return failure;
-                } catch (Error failure) {
-                    secondReady.completeExceptionally(failure);
-                    throw failure;
-                }
-            });
-            int secondPid = secondReady.get(STEP_TIMEOUT_SECONDS, SECONDS);
+            Started<?> holder = startHolding(executor, first, release);
+            Started<Throwable> waiter = startWaiter(executor, second);
 
             // 핵심 검증: second가 다른 세션이 아니라 first의 트랜잭션 때문에 기다리는지 확인한다.
             // 락이 없으면 second가 기다리지 않고 끝나므로, failFast로 제한 시간을 채우지 않고 바로 실패한다.
             await().atMost(LOCK_WAIT_TIMEOUT)
-                    .failFast("두 번째 요청이 첫 요청을 기다리지 않고 끝났다", waiter::isDone)
-                    .until(() -> isBlockedBy(secondPid, firstPid));
+                    .failFast("두 번째 요청이 첫 요청을 기다리지 않고 끝났다", waiter.future()::isDone)
+                    .until(() -> isBlockedBy(waiter.pid(), holder.pid()));
 
             // first를 커밋하면 second가 깨어나 최신 상태로 다시 검증한다.
             release.countDown();
-            holder.get(STEP_TIMEOUT_SECONDS, SECONDS);
-            return waiter.get(STEP_TIMEOUT_SECONDS, SECONDS);
+            holder.future().get(STEP_TIMEOUT_SECONDS, SECONDS);
+            return waiter.future().get(STEP_TIMEOUT_SECONDS, SECONDS);
         } finally {
-            // 검증이 실패해도 first를 풀고 두 스레드가 끝날 때까지 기다린다.
-            // 실행 중인 요청이 남은 채 @AfterEach 정리가 시작되면 정리가 락에 막히거나 데이터가 남는다.
-            // 여기서 단언하면 try에서 난 원래 실패가 가려지므로 종료만 시도한다.
-            release.countDown();
-            executor.shutdown();
-            if (!executor.awaitTermination(STEP_TIMEOUT_SECONDS, SECONDS)) {
-                executor.shutdownNow();
-            }
+            releaseAndShutdown(release, executor);
         }
+    }
+
+    // first의 트랜잭션을 커밋하지 않고 붙잡아 둔 동안 second가 끝나는지 확인하고, second의 실패(성공이면 null)를 돌려준다.
+    // second가 first의 락을 기다리면 failFast로 바로 실패한다.
+    private Throwable runWithoutWaitingFor(Runnable first, Runnable second) throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Started<?> holder = startHolding(executor, first, release);
+            Started<Throwable> waiter = startWaiter(executor, second);
+
+            await().atMost(LOCK_WAIT_TIMEOUT)
+                    .failFast("두 번째 요청이 첫 요청의 락을 기다렸다", () -> isBlockedBy(waiter.pid(), holder.pid()))
+                    .until(waiter.future()::isDone);
+            Throwable failure = waiter.future().get();
+
+            release.countDown();
+            holder.future().get(STEP_TIMEOUT_SECONDS, SECONDS);
+            return failure;
+        } finally {
+            releaseAndShutdown(release, executor);
+        }
+    }
+
+    // 서비스의 @Transactional은 바깥 트랜잭션에 합류하므로, first가 잡은 락은 release될 때까지 커밋되지 않고 유지된다.
+    // 트랜잭션 시작부터 커밋까지의 실패를 ready로 넘겨, 메인 스레드가 타임아웃까지 기다리지 않고 바로 실패하게 한다.
+    private Started<?> startHolding(ExecutorService executor, Runnable first, CountDownLatch release)
+            throws Exception {
+        CompletableFuture<Integer> ready = new CompletableFuture<>();
+        Future<?> future = executor.submit(() -> {
+            try {
+                transactionTemplate.executeWithoutResult(status -> {
+                    int pid = currentPid();
+                    first.run();
+                    ready.complete(pid);
+                    awaitRelease(release);
+                });
+            } catch (RuntimeException | Error failure) {
+                ready.completeExceptionally(failure);
+                throw failure;
+            }
+        });
+        return new Started<>(future, ready.get(STEP_TIMEOUT_SECONDS, SECONDS));
+    }
+
+    // second의 실패는 검증 대상이므로 던지지 않고 결과로 돌려준다.
+    // pid는 second를 실행하기 전에 알려야, second가 락에서 멈춘 동안 메인 스레드가 대기 상태를 조회할 수 있다.
+    private Started<Throwable> startWaiter(ExecutorService executor, Runnable second) throws Exception {
+        CompletableFuture<Integer> ready = new CompletableFuture<>();
+        Future<Throwable> future = executor.submit(() -> {
+            try {
+                transactionTemplate.executeWithoutResult(status -> {
+                    ready.complete(currentPid());
+                    second.run();
+                });
+                return null;
+            } catch (RuntimeException failure) {
+                ready.completeExceptionally(failure);
+                return failure;
+            } catch (Error failure) {
+                ready.completeExceptionally(failure);
+                throw failure;
+            }
+        });
+        return new Started<>(future, ready.get(STEP_TIMEOUT_SECONDS, SECONDS));
+    }
+
+    // 검증이 실패해도 first를 풀고 두 스레드가 끝날 때까지 기다린다.
+    // 실행 중인 요청이 남은 채 @AfterEach 정리가 시작되면 정리가 락에 막히거나 데이터가 남는다.
+    // 여기서 단언하면 try에서 난 원래 실패가 가려지므로 종료만 시도한다.
+    private static void releaseAndShutdown(CountDownLatch release, ExecutorService executor) throws InterruptedException {
+        release.countDown();
+        executor.shutdown();
+        if (!executor.awaitTermination(STEP_TIMEOUT_SECONDS, SECONDS)) {
+            executor.shutdownNow();
+        }
+    }
+
+    private record Started<T>(Future<T> future, int pid) {
     }
 
     private static void awaitRelease(CountDownLatch release) {
