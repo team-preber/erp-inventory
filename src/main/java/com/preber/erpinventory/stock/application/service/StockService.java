@@ -8,7 +8,7 @@ import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
-import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
@@ -125,7 +125,7 @@ public class StockService {
                 countRecentAdjustments(scope));
     }
 
-    public ItemStockDetailResponse getItemStock(Long itemId, AuthenticatedUser user) {
+    public ItemStockResponse getItemStock(Long itemId, AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
 
         // 부품 기본 정보는 Item에서 읽고, 창고별 재고와 최근 이력은 권한 범위 안에서 조회한다.
@@ -134,7 +134,7 @@ public class StockService {
         List<StockMovement> movements =
                 stockMovementRepository.findRecentOfItem(itemId, scope.warehouseId(), RECENT_MOVEMENT_LIMIT);
 
-        return ItemStockDetailResponse.of(item, stocks, movements);
+        return ItemStockResponse.of(item, stocks, movements);
     }
 
     // 범위 검사를 창고 존재 확인보다 먼저 해 지점 역할에게 소속 외 창고의 존재 여부를 드러내지 않는다.

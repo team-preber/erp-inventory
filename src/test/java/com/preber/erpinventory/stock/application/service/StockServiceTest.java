@@ -24,7 +24,7 @@ import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
 import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import java.util.Optional;
-import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
@@ -291,7 +291,7 @@ class StockServiceTest {
                     movement(first, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 50), 501L,
                     Instant.parse("2026-12-07T01:30:00Z"))));
 
-            ItemStockDetailResponse detail = stockService.getItemStock(214L, ADMIN);
+            ItemStockResponse detail = stockService.getItemStock(214L, ADMIN);
 
             assertThat(detail.itemActive()).isFalse();
             assertThat(detail.categoryPath()).containsExactly("엔진", "오일");
@@ -313,7 +313,7 @@ class StockServiceTest {
             given(stockRepository.findActiveWarehouseStocksOfItem(214L, 20L)).willReturn(List.of());
             given(stockMovementRepository.findRecentOfItem(214L, 20L, 5)).willReturn(List.of());
 
-            ItemStockDetailResponse detail = stockService.getItemStock(214L, BRANCH_MANAGER);
+            ItemStockResponse detail = stockService.getItemStock(214L, BRANCH_MANAGER);
 
             assertThat(detail.warehouses()).isEmpty();
             assertThat(detail.recentMovements()).isEmpty();

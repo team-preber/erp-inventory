@@ -11,7 +11,7 @@ import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
-import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
@@ -130,7 +130,7 @@ public class StockController {
     @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
     @AllRoles
     @GetMapping("/items/{itemId}")
-    public ErpResponse<ItemStockDetailResponse> getItemStock(
+    public ErpResponse<ItemStockResponse> getItemStock(
             @Parameter(description = "부품 ID (Item 서비스)", example = "214")
             @PathVariable @Positive Long itemId,
             @Parameter(hidden = true) JwtAuthenticationToken authentication) {

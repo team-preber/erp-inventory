@@ -20,7 +20,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
-import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
@@ -217,7 +217,7 @@ class StockControllerTest {
         @Test
         @DisplayName("부품별 재고 상세를 200으로 반환한다")
         void returnsDetail() {
-            given(stockService.getItemStock(214L, ADMIN)).willReturn(new ItemStockDetailResponse(214L, "ENG-OIL",
+            given(stockService.getItemStock(214L, ADMIN)).willReturn(new ItemStockResponse(214L, "ENG-OIL",
                     "엔진오일", false, List.of("엔진", "오일"), 0, 0, List.of(), List.of()));
 
             MvcTestResult result = get("/api/v1/stocks/items/214");

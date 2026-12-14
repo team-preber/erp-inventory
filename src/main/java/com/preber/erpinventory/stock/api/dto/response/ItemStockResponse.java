@@ -7,7 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 @Schema(description = "부품별 재고 상세")
-public record ItemStockDetailResponse(
+public record ItemStockResponse(
         @Schema(description = "부품 ID (Item 서비스)", example = "214")
         Long itemId,
 
@@ -36,12 +36,12 @@ public record ItemStockDetailResponse(
         List<RecentStockMovementResponse> recentMovements
 ) {
 
-    public static ItemStockDetailResponse of(ItemResponse item, List<Stock> stocks, List<StockMovement> movements) {
+    public static ItemStockResponse of(ItemResponse item, List<Stock> stocks, List<StockMovement> movements) {
         List<WarehouseStockResponse> warehouses = stocks.stream()
                 .map(stock -> WarehouseStockResponse.of(stock, item.safetyQuantity()))
                 .toList();
         long totalCurrentQuantity = stocks.stream().mapToLong(Stock::getCurrentQuantity).sum();
-        return new ItemStockDetailResponse(
+        return new ItemStockResponse(
                 item.id(),
                 item.sku(),
                 item.name(),
