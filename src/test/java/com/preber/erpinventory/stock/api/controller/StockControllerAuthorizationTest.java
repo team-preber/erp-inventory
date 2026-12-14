@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
+import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
 import com.preber.erpinventory.stock.application.service.StockService;
 import java.util.Arrays;
 import java.util.Set;
@@ -21,6 +22,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -36,12 +38,21 @@ class StockControllerAuthorizationTest {
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
 
     private static final Set<String> ALL = Set.of("ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF");
+    private static final Set<String> MANAGER = Set.of("ADMIN", "HQ_MANAGER");
+
+    private static final String ADJUSTMENT_BODY = """
+            {"itemId": 214, "warehouseId": 1, "adjustmentType": "INCREASE", "quantity": 50,
+             "reason": "MISSING_RECEIPT", "memo": null, "version": 3}
+            """;
 
     @Autowired
     private MockMvcTester mvc;
 
     @MockitoBean
     private StockService stockService;
+
+    @MockitoBean
+    private StockAdjustmentService stockAdjustmentService;
 
     /** 명세의 API별 허용 권한. 요청은 검증을 통과하는 값이라 권한 검사 결과만 응답에 드러난다. */
     private record Endpoint(String name, HttpMethod method, String uri, String body, Set<String> allowedRoles) {
@@ -58,6 +69,7 @@ class StockControllerAuthorizationTest {
             new Endpoint("IV-03 부품별 재고 상세 조회", HttpMethod.GET, "/api/v1/stocks/items/214", null, ALL),
             new Endpoint("IV-04 부품, 창고 현재고 조회", HttpMethod.GET,
                     "/api/v1/stocks/current-quantity?itemId=214&warehouseId=1", null, ALL),
+            new Endpoint("IV-05 재고 조정", HttpMethod.POST, "/api/v1/stocks/adjustments", ADJUSTMENT_BODY, MANAGER),
     };
 
     static Stream<Arguments> endpointsAndRoles() {
@@ -69,6 +81,9 @@ class StockControllerAuthorizationTest {
         var request = mvc.method(endpoint.method()).uri(endpoint.uri());
         if (token != null) {
             request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        }
+        if (endpoint.body() != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(endpoint.body()).header("Idempotency-Key", "adj-001");
         }
         return request.exchange();
     }
@@ -85,7 +100,7 @@ class StockControllerAuthorizationTest {
         }
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
-        verifyNoInteractions(stockService);
+        verifyNoInteractions(stockService, stockAdjustmentService);
     }
 
     @Test
@@ -100,11 +115,11 @@ class StockControllerAuthorizationTest {
     @Test
     @DisplayName("토큰이 없으면 401 UNAUTHORIZED다")
     void rejectsMissingToken() {
-        MvcTestResult result = call(ENDPOINTS[0], null);
+        MvcTestResult result = call(ENDPOINTS[4], null);
 
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("UNAUTHORIZED");
-        verifyNoInteractions(stockService);
+        verifyNoInteractions(stockAdjustmentService);
     }
 
     @Test

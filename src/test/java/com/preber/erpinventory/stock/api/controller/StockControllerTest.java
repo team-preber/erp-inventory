@@ -2,6 +2,7 @@ package com.preber.erpinventory.stock.api.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -15,13 +16,17 @@ import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
+import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
 import com.preber.erpinventory.stock.application.service.StockService;
+import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -42,6 +47,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -60,12 +66,20 @@ class StockControllerTest {
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
     private static final String ADMIN_TOKEN = TOKENS.validToken("ADMIN");
     private static final AuthenticatedUser ADMIN = new AuthenticatedUser(1L, Role.ADMIN, null);
+    private static final String ADJUSTMENT_URI = "/api/v1/stocks/adjustments";
+    private static final String ADJUSTMENT_BODY = """
+            {"itemId": 214, "warehouseId": 1, "adjustmentType": "INCREASE", "quantity": 50,
+             "reason": "MISSING_RECEIPT", "memo": "입고 누락분 보정", "version": 3}
+            """;
 
     @Autowired
     private MockMvcTester mvc;
 
     @MockitoBean
     private StockService stockService;
+
+    @MockitoBean
+    private StockAdjustmentService stockAdjustmentService;
 
     private static StockSummaryResponse summary() {
         return new StockSummaryResponse(1001L, 214L, "ENG-OIL-0W20", "엔진오일 0W-20", 1L, "서울 창고", 245, 50,
@@ -78,6 +92,15 @@ class StockControllerTest {
 
     private MvcTestResult get(String uri) {
         return authorized(mvc.get().uri(uri)).exchange();
+    }
+
+    private MvcTestResult adjust(String idempotencyKey, String body) {
+        MockMvcRequestBuilder request = authorized(mvc.post().uri(ADJUSTMENT_URI))
+                .contentType(MediaType.APPLICATION_JSON).content(body);
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return request.exchange();
     }
 
     private static void assertError(MvcTestResult result, HttpStatus status, String code) {
@@ -214,6 +237,87 @@ class StockControllerTest {
 
             assertError(get("/api/v1/stocks/items/214"), HttpStatus.NOT_FOUND, "STOCK_ITEM_NOT_FOUND");
             assertError(get("/api/v1/stocks/items/215"), HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Nested
+    @DisplayName("재고 조정")
+    class Adjust {
+
+        @Test
+        @DisplayName("요청 본문, Idempotency-Key, 인증 사용자를 서비스에 넘기고 201로 재고 요약을 반환한다")
+        void returnsCreated() {
+            given(stockAdjustmentService.adjust(any(), anyString(), any())).willReturn(summary());
+
+            MvcTestResult result = adjust("adj-001", ADJUSTMENT_BODY);
+
+            assertThat(result).hasStatus(HttpStatus.CREATED);
+            assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(201);
+            assertThat(result).bodyJson().extractingPath("$.data.currentQuantity").isEqualTo(245);
+            verify(stockAdjustmentService).adjust(new StockAdjustmentRequest(214L, 1L, StockAdjustmentType.INCREASE,
+                    50L, StockAdjustmentReason.MISSING_RECEIPT, "입고 누락분 보정", 3L), "adj-001", ADMIN);
+        }
+
+        @Test
+        @DisplayName("Idempotency-Key가 없으면 400이고 서비스를 호출하지 않는다")
+        void rejectsMissingKey() {
+            assertError(adjust(null, ADJUSTMENT_BODY), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            verifyNoInteractions(stockAdjustmentService);
+        }
+
+        @ParameterizedTest(name = "[{index}]")
+        @ValueSource(strings = {"   ", "1234567890123456789012345678901234567890123456789012345678901234567890"
+                + "12345678901234567890123456789012345678901234567890X"})
+        @DisplayName("Idempotency-Key가 공백이거나 120자를 넘으면 400이다")
+        void rejectsInvalidKey(String key) {
+            assertError(adjust(key, ADJUSTMENT_BODY), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            verifyNoInteractions(stockAdjustmentService);
+        }
+
+        @Test
+        @DisplayName("필수 값이 없으면 필드별 400이다")
+        void rejectsMissingFields() {
+            assertInvalidFields(adjust("adj-001", "{}"),
+                    List.of("itemId", "warehouseId", "adjustmentType", "quantity", "reason"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource(delimiter = '|', value = {
+                "수량 상한 초과|{\"itemId\":1,\"warehouseId\":1,\"adjustmentType\":\"SET\",\"quantity\":1000001,\"reason\":\"DAMAGE\"}|quantity",
+                "음수 버전|{\"itemId\":1,\"warehouseId\":1,\"adjustmentType\":\"SET\",\"quantity\":0,\"reason\":\"DAMAGE\",\"version\":-1}|version"
+        })
+        @DisplayName("수량 상한, 버전 규칙을 어기면 400이다")
+        void rejectsInvalidBody(String name, String body, String field) {
+            assertInvalidFields(adjust("adj-001", body), List.of(field));
+            verifyNoInteractions(stockAdjustmentService);
+        }
+
+        @Test
+        @DisplayName("SET은 수량 0을 허용한다")
+        void allowsZeroForSet() {
+            given(stockAdjustmentService.adjust(any(), anyString(), any())).willReturn(summary());
+
+            MvcTestResult result = adjust("adj-001", """
+                    {"itemId":1,"warehouseId":1,"adjustmentType":"SET","quantity":0,"reason":"STOCKTAKE","version":null}
+                    """);
+
+            assertThat(result).hasStatus(HttpStatus.CREATED);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "STOCK_VERSION_CONFLICT, 409",
+                "IDEMPOTENCY_KEY_REUSED, 409",
+                "STOCK_BELOW_RESERVED, 409",
+                "STOCK_ADJUSTMENT_NO_CHANGE, 409",
+                "STOCK_QUANTITY_OUT_OF_RANGE, 400",
+                "ITEM_SERVICE_UNAVAILABLE, 503"
+        })
+        @DisplayName("서비스 오류를 상태 코드와 오류 코드로 변환한다")
+        void convertsServiceErrors(StockErrorCode errorCode, int status) {
+            given(stockAdjustmentService.adjust(any(), anyString(), any())).willThrow(new StockException(errorCode));
+
+            assertError(adjust("adj-001", ADJUSTMENT_BODY), HttpStatus.valueOf(status), errorCode.name());
         }
     }
 
