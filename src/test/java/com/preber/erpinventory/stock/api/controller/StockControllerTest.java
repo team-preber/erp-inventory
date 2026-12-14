@@ -32,13 +32,13 @@ import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -48,7 +48,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -146,23 +145,31 @@ class StockControllerTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"BRANCH_STAFF", "ADMIN BRANCH_MANAGER BRANCH_STAFF"})
-        @DisplayName("지점 역할은 토큰의 warehouseId claim을 소속 창고로 넘긴다")
-        void passesBranchWarehouse(String roles) {
+        @EnumSource(value = Role.class, names = {"BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("토큰의 지점 역할과 소속 창고를 서비스에 넘긴다")
+        void passesBranchWarehouse(Role role) {
             given(stockService.getStocks(any(), any())).willReturn(PageResponse.from(
                     new PageImpl<>(List.of(), PageRequest.of(0, 20), 0)));
-            GrantedAuthority[] authorities = Arrays.stream(roles.split(" "))
-                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
-                    .toArray(GrantedAuthority[]::new);
 
             MvcTestResult result = mvc.get().uri("/api/v1/stocks")
                     .with(jwt()
-                            .jwt(token -> token.subject("9").claim("role", roles).claim("warehouseId", 20))
-                            .authorities(authorities))
+                            .jwt(token -> token.subject("9").claim("role", role.name()).claim("warehouseId", 20))
+                            .authorities(new SimpleGrantedAuthority("ROLE_" + role.name())))
                     .exchange();
 
             assertThat(result).hasStatusOk();
-            verify(stockService).getStocks(any(), eq(new AuthenticatedUser(9L, Role.BRANCH_STAFF, 20L)));
+            verify(stockService).getStocks(any(), eq(new AuthenticatedUser(9L, role, 20L)));
+        }
+
+        @Test
+        @DisplayName("재고 역할이 두 개 담긴 토큰은 403 ACCESS_DENIED로 거부한다")
+        void rejectsTokenWithMultipleInventoryRoles() {
+            MvcTestResult result = mvc.get().uri("/api/v1/stocks")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKENS.validToken("ADMIN BRANCH_STAFF"))
+                    .exchange();
+
+            assertError(result, HttpStatus.FORBIDDEN, "ACCESS_DENIED");
+            verifyNoInteractions(stockService);
         }
 
         @ParameterizedTest(name = "{0}={1}")
