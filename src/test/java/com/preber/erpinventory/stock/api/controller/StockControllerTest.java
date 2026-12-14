@@ -1,0 +1,287 @@
+package com.preber.erpinventory.stock.api.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
+import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
+import com.preber.erpcommon.security.testfixture.TestTokenFactory;
+import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
+import com.preber.erpcommon.web.response.PageResponse;
+import com.preber.erpinventory.global.security.AuthenticatedUser;
+import com.preber.erpinventory.global.security.Role;
+import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockDetailResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockStatus;
+import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
+import com.preber.erpinventory.stock.application.service.StockService;
+import com.preber.erpinventory.stock.exception.StockErrorCode;
+import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
+import com.preber.erpinventory.warehouse.exception.WarehouseException;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MockMvcTester.MockMvcRequestBuilder;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/**
+ * 재고 API의 요청 바인딩, 입력 검증, 응답 형식과 오류 변환을 검증한다.
+ * 역할별 접근은 StockControllerAuthorizationTest가 맡고, 여기서는 모든 API를 허용하는 ADMIN 토큰으로 요청한다.
+ */
+@WebMvcTest(StockController.class)
+@ImportAutoConfiguration({ErpCommonWebAutoConfiguration.class, ErpSecurityAutoConfiguration.class})
+class StockControllerTest {
+
+    private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
+    private static final String ADMIN_TOKEN = TOKENS.validToken("ADMIN");
+    private static final AuthenticatedUser ADMIN = new AuthenticatedUser(1L, Role.ADMIN, null);
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @MockitoBean
+    private StockService stockService;
+
+    private static StockSummaryResponse summary() {
+        return new StockSummaryResponse(1001L, 214L, "ENG-OIL-0W20", "엔진오일 0W-20", 1L, "서울 창고", 245, 50,
+                StockStatus.NORMAL, Instant.parse("2026-12-07T01:30:00Z"));
+    }
+
+    private static MockMvcRequestBuilder authorized(MockMvcRequestBuilder request) {
+        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + ADMIN_TOKEN);
+    }
+
+    private MvcTestResult get(String uri) {
+        return authorized(mvc.get().uri(uri)).exchange();
+    }
+
+    private static void assertError(MvcTestResult result, HttpStatus status, String code) {
+        assertThat(result).hasStatus(status);
+        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(status.value());
+        assertThat(result).bodyJson().extractingPath("$.code").isEqualTo(code);
+        assertThat(result).bodyJson().doesNotHavePath("$.data");
+    }
+
+    private static void assertInvalidFields(MvcTestResult result, List<String> fields) {
+        assertError(result, HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+        assertThat(result).bodyJson().extractingPath("$.errors[*].field").asArray()
+                .containsExactlyInAnyOrderElementsOf(fields);
+    }
+
+    @Nested
+    @DisplayName("재고 목록 조회")
+    class GetStocks {
+
+        @Test
+        @DisplayName("검색 조건과 인증 사용자를 서비스에 넘기고 페이지 응답을 200으로 반환한다")
+        void bindsConditionsAndReturnsPage() {
+            given(stockService.getStocks(any(), any())).willReturn(PageResponse.from(
+                    new PageImpl<>(List.of(summary()), PageRequest.of(0, 20), 1)));
+
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks")
+                    .param("keyword", "  엔진  ")
+                    .param("warehouseIds", "1", "2")
+                    .param("status", "LOW")
+                    .param("page", "0")
+                    .param("size", "20")
+                    .param("sort", "shortagePriority,asc"))
+                    .exchange();
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].itemName").isEqualTo("엔진오일 0W-20");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].status").isEqualTo("NORMAL");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].lastAdjustedAt")
+                    .isEqualTo("2026-12-07T01:30:00Z");
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(1);
+            verify(stockService).getStocks(new StockSearchRequest("엔진", List.of(1L, 2L), StockStatus.LOW, 0, 20,
+                    "shortagePriority,asc"), ADMIN);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"BRANCH_STAFF", "ADMIN BRANCH_MANAGER BRANCH_STAFF"})
+        @DisplayName("지점 역할은 토큰의 warehouseId claim을 소속 창고로 넘긴다")
+        void passesBranchWarehouse(String roles) {
+            given(stockService.getStocks(any(), any())).willReturn(PageResponse.from(
+                    new PageImpl<>(List.of(), PageRequest.of(0, 20), 0)));
+            GrantedAuthority[] authorities = Arrays.stream(roles.split(" "))
+                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                    .toArray(GrantedAuthority[]::new);
+
+            MvcTestResult result = mvc.get().uri("/api/v1/stocks")
+                    .with(jwt()
+                            .jwt(token -> token.subject("9").claim("role", roles).claim("warehouseId", 20))
+                            .authorities(authorities))
+                    .exchange();
+
+            assertThat(result).hasStatusOk();
+            verify(stockService).getStocks(any(), eq(new AuthenticatedUser(9L, Role.BRANCH_STAFF, 20L)));
+        }
+
+        @ParameterizedTest(name = "{0}={1}")
+        @CsvSource({
+                "size, 51, size",
+                "size, 0, size",
+                "page, -1, page",
+                "status, UNKNOWN, status",
+                "warehouseIds, 0, 'warehouseIds[0]'"
+        })
+        @DisplayName("검색 조건이 범위를 벗어나면 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsInvalidCondition(String name, String value, String field) {
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks").param(name, value)).exchange();
+
+            assertInvalidFields(result, List.of(field));
+            verifyNoInteractions(stockService);
+        }
+
+        @Test
+        @DisplayName("검색어가 앞뒤 공백 제외 50자를 넘으면 400이다")
+        void rejectsLongKeyword() {
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks").param("keyword", "가".repeat(51)))
+                    .exchange();
+
+            assertInvalidFields(result, List.of("keyword"));
+        }
+    }
+
+    @Test
+    @DisplayName("재고 현황을 200으로 반환한다")
+    void getOverview() {
+        given(stockService.getOverview(ADMIN)).willReturn(new StockOverviewResponse(1284, 37, 12, 18));
+
+        MvcTestResult result = get("/api/v1/stocks/overview");
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.data.totalSkuCount").isEqualTo(1284);
+        assertThat(result).bodyJson().extractingPath("$.data.recentAdjustmentCount").isEqualTo(18);
+    }
+
+    @Nested
+    @DisplayName("부품별 재고 상세 조회")
+    class GetItemStock {
+
+        @Test
+        @DisplayName("부품별 재고 상세를 200으로 반환한다")
+        void returnsDetail() {
+            given(stockService.getItemStock(214L, ADMIN)).willReturn(new ItemStockDetailResponse(214L, "ENG-OIL",
+                    "엔진오일", false, List.of("엔진", "오일"), 0, 0, List.of(), List.of()));
+
+            MvcTestResult result = get("/api/v1/stocks/items/214");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.itemActive").isEqualTo(false);
+            assertThat(result).bodyJson().extractingPath("$.data.warehouses").asArray().isEmpty();
+        }
+
+        @Test
+        @DisplayName("부품 ID가 양수가 아니면 400이다")
+        void rejectsNonPositiveId() {
+            assertError(get("/api/v1/stocks/items/0"), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            verifyNoInteractions(stockService);
+        }
+
+        @Test
+        @DisplayName("부품이 없으면 404 STOCK_ITEM_NOT_FOUND, Item 서비스 장애면 503 ITEM_SERVICE_UNAVAILABLE이다")
+        void convertsServiceErrors() {
+            given(stockService.getItemStock(eq(214L), any()))
+                    .willThrow(new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND));
+            given(stockService.getItemStock(eq(215L), any()))
+                    .willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
+
+            assertError(get("/api/v1/stocks/items/214"), HttpStatus.NOT_FOUND, "STOCK_ITEM_NOT_FOUND");
+            assertError(get("/api/v1/stocks/items/215"), HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Test
+    @DisplayName("쿼리 파라미터가 아닌 JWT에서 읽은 사용자 정보를 서비스에 넘긴다")
+    void passesUserFromAuthentication() {
+        given(stockService.getOverview(any())).willReturn(new StockOverviewResponse(0, 0, 0, 0));
+
+        MvcTestResult result = mvc.get().uri("/api/v1/stocks/overview")
+                .param("userId", "99")
+                .param("role", "ADMIN")
+                .param("warehouseId", "20")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKENS.validToken("42", "HQ_STAFF"))
+                .exchange();
+
+        assertThat(result).hasStatusOk();
+        verify(stockService).getOverview(new AuthenticatedUser(42L, Role.HQ_STAFF, null));
+    }
+
+    @Nested
+    @DisplayName("부품, 창고 현재고 조회")
+    class GetCurrentStock {
+
+        @Test
+        @DisplayName("부품 ID와 창고 ID를 넘기고 현재고와 버전을 200으로 반환한다")
+        void returnsQuantityAndVersion() {
+            given(stockService.getCurrentStock(new CurrentStockSearchRequest(214L, 1L), ADMIN))
+                    .willReturn(new CurrentStockResponse(195, 3L));
+
+            MvcTestResult result = get("/api/v1/stocks/current-quantity?itemId=214&warehouseId=1");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.currentQuantity").isEqualTo(195);
+            assertThat(result).bodyJson().extractingPath("$.data.version").isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("재고 행이 없으면 version 키를 null로 반환한다")
+        void returnsNullVersion() {
+            given(stockService.getCurrentStock(any(), any())).willReturn(new CurrentStockResponse(0, null));
+
+            MvcTestResult result = get("/api/v1/stocks/current-quantity?itemId=214&warehouseId=1");
+
+            assertThat(result).bodyJson().hasPath("$.data.version");
+            assertThat(result).bodyJson().extractingPath("$.data.version").isNull();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource(delimiter = '|', value = {
+                "itemId=214|warehouseId",
+                "warehouseId=1|itemId",
+                "itemId=0&warehouseId=1|itemId",
+                "itemId=214&warehouseId=-1|warehouseId"
+        })
+        @DisplayName("부품 ID나 창고 ID가 없거나 양수가 아니면 400이다")
+        void rejectsInvalidIds(String query, String field) {
+            assertInvalidFields(get("/api/v1/stocks/current-quantity?" + query), List.of(field));
+            verifyNoInteractions(stockService);
+        }
+
+        @Test
+        @DisplayName("창고가 없거나 범위 밖이면 404 WAREHOUSE_NOT_FOUND다")
+        void convertsWarehouseNotFound() {
+            given(stockService.getCurrentStock(any(), any()))
+                    .willThrow(new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
+
+            assertError(get("/api/v1/stocks/current-quantity?itemId=214&warehouseId=999"), HttpStatus.NOT_FOUND,
+                    "WAREHOUSE_NOT_FOUND");
+        }
+    }
+}
