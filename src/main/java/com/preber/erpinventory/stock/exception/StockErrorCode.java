@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 @Getter
 @RequiredArgsConstructor
 public enum StockErrorCode implements ErrorCode {
+    // Stock
     STOCK_ADJUSTMENT_QUANTITY_ZERO(HttpStatus.BAD_REQUEST, "STOCK_ADJUSTMENT_QUANTITY_ZERO", "증가, 감소 수량은 1 이상이어야 합니다."),
     STOCK_ADJUSTMENT_MEMO_REQUIRED(HttpStatus.BAD_REQUEST, "STOCK_ADJUSTMENT_MEMO_REQUIRED", "기타 사유는 메모를 입력해 주세요."),
     STOCK_QUANTITY_OUT_OF_RANGE(HttpStatus.BAD_REQUEST, "STOCK_QUANTITY_OUT_OF_RANGE", "조정 후 재고가 0보다 작거나 허용 범위를 벗어납니다."),
@@ -18,7 +19,14 @@ public enum StockErrorCode implements ErrorCode {
     STOCK_ADJUSTMENT_NO_CHANGE(HttpStatus.CONFLICT, "STOCK_ADJUSTMENT_NO_CHANGE", "현재 재고와 같은 수량으로는 조정할 수 없습니다."),
     STOCK_VERSION_CONFLICT(HttpStatus.CONFLICT, "STOCK_VERSION_CONFLICT", "재고가 다른 요청으로 변경되었습니다. 현재 재고를 다시 조회해 주세요."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 조정이 이미 처리되었습니다."),
-    ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
+    // StockMovement
+    WAREHOUSE_TYPE_FILTER_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "WAREHOUSE_TYPE_FILTER_NOT_ALLOWED", "지점 사용자는 창고 유형으로 검색할 수 없습니다."),
+    STOCK_MOVEMENT_PERIOD_INCOMPLETE(HttpStatus.BAD_REQUEST, "STOCK_MOVEMENT_PERIOD_INCOMPLETE", "시작일과 종료일은 함께 지정해야 합니다."),
+    STOCK_MOVEMENT_PERIOD_REVERSED(HttpStatus.BAD_REQUEST, "STOCK_MOVEMENT_PERIOD_REVERSED", "종료일은 시작일보다 앞설 수 없습니다."),
+    STOCK_MOVEMENT_PERIOD_TOO_LONG(HttpStatus.BAD_REQUEST, "STOCK_MOVEMENT_PERIOD_TOO_LONG", "조회 기간은 최대 365일입니다."),
+    STOCK_MOVEMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "STOCK_MOVEMENT_NOT_FOUND", "재고 이력을 찾을 수 없습니다.");
 
     private final HttpStatus status;
     private final String code;
