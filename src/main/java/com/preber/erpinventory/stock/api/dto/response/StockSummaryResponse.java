@@ -40,19 +40,19 @@ public record StockSummaryResponse(
 ) {
 
     // item이 null이면 Item에서 찾지 못한 부품이다. 현재 값으로 표시명을 꾸미지 않고 비워 둔다.
-    public static StockSummaryResponse of(StockQueryDto row, ItemResponse item) {
+    public static StockSummaryResponse of(StockQueryDto stock, ItemResponse item) {
         long safetyQuantity = item == null ? 0 : item.safetyQuantity();
         return new StockSummaryResponse(
-                row.id(),
-                row.itemId(),
-                row.itemSku(),
+                stock.id(),
+                stock.itemId(),
+                stock.itemSku(),
                 item == null ? null : item.name(),
-                row.warehouseId(),
-                row.warehouseName(),
-                row.currentQuantity(),
+                stock.warehouseId(),
+                stock.warehouseName(),
+                stock.currentQuantity(),
                 safetyQuantity,
-                StockStatus.of(row.currentQuantity(), safetyQuantity),
-                row.lastAdjustedAt());
+                StockStatus.of(stock.currentQuantity(), safetyQuantity),
+                stock.lastAdjustedAt());
     }
 
     public static StockSummaryResponse of(Stock stock, ItemResponse item, Instant lastAdjustedAt) {
