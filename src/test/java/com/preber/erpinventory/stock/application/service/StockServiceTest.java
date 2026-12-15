@@ -33,7 +33,7 @@ import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
 import com.preber.erpinventory.stock.domain.model.StockReferenceType;
-import com.preber.erpinventory.stock.domain.repository.StockListRow;
+import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -93,9 +93,9 @@ class StockServiceTest {
         return new ItemResponse(id, sku, name, List.of("엔진", "오일"), null, "EA", safetyQuantity, active);
     }
 
-    private static StockListRow row(long id, long itemId, String sku, long warehouseId, String warehouseName,
+    private static StockQueryDto row(long id, long itemId, String sku, long warehouseId, String warehouseName,
                                     long currentQuantity, Instant lastAdjustedAt) {
-        return new StockListRow(id, itemId, sku, warehouseId, warehouseName, currentQuantity, lastAdjustedAt);
+        return new StockQueryDto(id, itemId, sku, warehouseId, warehouseName, currentQuantity, lastAdjustedAt);
     }
 
     private static StockSearchRequest search(String keyword, StockStatus status, Integer page, Integer size,
@@ -112,7 +112,7 @@ class StockServiceTest {
     @DisplayName("재고 목록 조회")
     class GetStocks {
 
-        private final List<StockListRow> rows = List.of(
+        private final List<StockQueryDto> rows = List.of(
                 row(4, 10, "ENG-OIL-01", 2, "부산 창고", 50, Instant.parse("2026-12-03T00:00:00Z")),
                 row(2, 11, "BRK-PAD-01", 1, "서울 창고", 30, Instant.parse("2026-12-01T00:00:00Z")),
                 row(1, 10, "ENG-OIL-01", 1, "서울 창고", 0, null),
@@ -264,7 +264,7 @@ class StockServiceTest {
         @Test
         @DisplayName("부족 우선 정렬은 상태 순서 다음 현재고/안전재고 비율 오름차순이고 안전재고 0은 같은 상태의 뒤다")
         void sortsByShortagePriority() {
-            List<StockListRow> normalRows = List.of(
+            List<StockQueryDto> normalRows = List.of(
                     row(1, 10, "A", 1, "서울 창고", 80, null),
                     row(2, 99, "B", 1, "서울 창고", 5, null),
                     row(3, 10, "C", 2, "부산 창고", 60, null));

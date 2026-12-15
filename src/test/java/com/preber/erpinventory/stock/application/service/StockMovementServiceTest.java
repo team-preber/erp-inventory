@@ -33,6 +33,7 @@ import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
 import com.preber.erpinventory.stock.domain.model.StockReferenceType;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
+import com.preber.erpinventory.stock.domain.repository.StockItemSkuQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSortField;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -91,6 +92,10 @@ class StockMovementServiceTest {
     @BeforeEach
     void setUp() {
         stockMovementService = new StockMovementService(stockMovementRepository, stockRepository, stockItemReader, CLOCK);
+    }
+
+    private static StockItemSkuQueryDto sku(long itemId, String itemSku) {
+        return new StockItemSkuQueryDto(itemId, itemSku);
     }
 
     private static ItemResponse item(long id, String sku, String name) {
@@ -168,8 +173,8 @@ class StockMovementServiceTest {
         @Test
         @DisplayName("검색어는 범위 안 부품의 코드나 이름으로 맞는 부품 ID를 찾아 조건에 넣는다")
         void filtersByKeywordItems() {
-            given(stockRepository.findItemSkus(20L)).willReturn(Map.of(214L, "ENG-OIL", 215L, "BRK-PAD"));
-            given(stockItemReader.readItems(Set.of(214L, 215L))).willReturn(Map.of(
+            given(stockRepository.findItemSkus(20L)).willReturn(List.of(sku(214L, "ENG-OIL"), sku(215L, "BRK-PAD")));
+            given(stockItemReader.readItems(List.of(214L, 215L))).willReturn(Map.of(
                     214L, item(214, "ENG-OIL", "엔진오일"), 215L, item(215, "BRK-PAD", "브레이크 패드")));
             given(stockMovementRepository.search(any(), any(), anyMap(), any()))
                     .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 50), 0));
@@ -189,8 +194,8 @@ class StockMovementServiceTest {
         @Test
         @DisplayName("Item에서 찾지 못한 부품도 저장된 부품 코드로 찾는다")
         void filtersByStoredSkuWhenItemIsMissing() {
-            given(stockRepository.findItemSkus(null)).willReturn(Map.of(214L, "ENG-OIL", 299L, "OLD-PART-99"));
-            given(stockItemReader.readItems(Set.of(214L, 299L)))
+            given(stockRepository.findItemSkus(null)).willReturn(List.of(sku(214L, "ENG-OIL"), sku(299L, "OLD-PART-99")));
+            given(stockItemReader.readItems(List.of(214L, 299L)))
                     .willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
             given(stockMovementRepository.search(any(), any(), anyMap(), any()))
                     .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 50), 0));
@@ -206,8 +211,8 @@ class StockMovementServiceTest {
         @Test
         @DisplayName("검색어에 맞는 부품이 없으면 이력을 조회하지 않고 빈 페이지를 반환한다")
         void returnsEmptyPageWhenNoItemMatches() {
-            given(stockRepository.findItemSkus(null)).willReturn(Map.of(214L, "ENG-OIL"));
-            given(stockItemReader.readItems(Set.of(214L))).willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
+            given(stockRepository.findItemSkus(null)).willReturn(List.of(sku(214L, "ENG-OIL")));
+            given(stockItemReader.readItems(List.of(214L))).willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
 
             PageResponse<StockMovementSummaryResponse> page = stockMovementService.getMovements(
                     search("없는부품", null, null, null, null, null), ADMIN);
@@ -221,8 +226,8 @@ class StockMovementServiceTest {
         @DisplayName("부품명 정렬은 이름순 순위를 넘기고 같은 이름의 서로 다른 부품에는 같은 순위를 준다")
         void passesItemNameOrder() {
             given(stockRepository.findItemSkus(null)).willReturn(
-                    Map.of(214L, "ENG-OIL", 215L, "BRK-PAD-FR", 216L, "BRK-PAD-RR"));
-            given(stockItemReader.readItems(Set.of(214L, 215L, 216L))).willReturn(Map.of(
+                    List.of(sku(214L, "ENG-OIL"), sku(215L, "BRK-PAD-FR"), sku(216L, "BRK-PAD-RR")));
+            given(stockItemReader.readItems(List.of(214L, 215L, 216L))).willReturn(Map.of(
                     214L, item(214, "ENG-OIL", "엔진오일"),
                     215L, item(215, "BRK-PAD-FR", "브레이크 패드"),
                     216L, item(216, "BRK-PAD-RR", "브레이크 패드")));

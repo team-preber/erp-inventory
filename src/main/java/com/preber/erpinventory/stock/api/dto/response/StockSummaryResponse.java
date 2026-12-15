@@ -1,7 +1,7 @@
 package com.preber.erpinventory.stock.api.dto.response;
 
 import com.preber.erpinventory.stock.domain.model.Stock;
-import com.preber.erpinventory.stock.domain.repository.StockListRow;
+import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
@@ -40,7 +40,7 @@ public record StockSummaryResponse(
 ) {
 
     // item이 null이면 Item에서 찾지 못한 부품이다. 현재 값으로 표시명을 꾸미지 않고 비워 둔다.
-    public static StockSummaryResponse of(StockListRow row, ItemResponse item) {
+    public static StockSummaryResponse of(StockQueryDto row, ItemResponse item) {
         long safetyQuantity = item == null ? 0 : item.safetyQuantity();
         return new StockSummaryResponse(
                 row.id(),

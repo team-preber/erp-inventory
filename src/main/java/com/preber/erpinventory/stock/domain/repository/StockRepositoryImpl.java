@@ -12,8 +12,6 @@ import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
@@ -22,9 +20,9 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     private final JPAQueryFactory queryFactory;
 
     @Override
-    public List<StockListRow> findActiveWarehouseRows(Long scopeWarehouseId, Collection<Long> warehouseIds) {
+    public List<StockQueryDto> findActiveWarehouseRows(Long scopeWarehouseId, Collection<Long> warehouseIds) {
         return queryFactory
-                .select(Projections.constructor(StockListRow.class,
+                .select(Projections.constructor(StockQueryDto.class,
                         stock.id,
                         stock.itemId,
                         stock.itemSku,
@@ -56,15 +54,12 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     }
 
     @Override
-    public Map<Long, String> findItemSkus(Long scopeWarehouseId) {
+    public List<StockItemSkuQueryDto> findItemSkus(Long scopeWarehouseId) {
         return queryFactory
-                .selectDistinct(stock.itemId, stock.itemSku)
+                .selectDistinct(Projections.constructor(StockItemSkuQueryDto.class, stock.itemId, stock.itemSku))
                 .from(stock)
                 .where(scopeWarehouseId == null ? null : stock.warehouse.id.eq(scopeWarehouseId))
-                .fetch().stream()
-                // 부품 코드는 Item에서 바뀌지 않아 부품마다 하나다.
-                .collect(Collectors.toMap(row -> row.get(stock.itemId), row -> row.get(stock.itemSku),
-                        (first, second) -> first));
+                .fetch();
     }
 
     private BooleanExpression warehouseIdEq(Long warehouseId) {

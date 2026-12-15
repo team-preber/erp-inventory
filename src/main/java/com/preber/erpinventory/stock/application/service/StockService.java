@@ -18,7 +18,7 @@ import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
-import com.preber.erpinventory.stock.domain.repository.StockListRow;
+import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -78,11 +78,11 @@ public class StockService {
         PageRequest page = PageRequestFactory.of(request.page(), request.size());
 
         // 권한 범위와 요청의 창고 필터를 함께 적용해 활성 창고의 재고 행을 조회한다.
-        List<StockListRow> rows = stockRepository.findActiveWarehouseRows(scope.warehouseId(), request.warehouseIds());
+        List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(scope.warehouseId(), request.warehouseIds());
 
         // 부품명 검색과 재고 상태 계산에 필요한 이름과 안전재고를 조회한다.
         // 페이지를 나누기 전이므로 조회할 부품 수가 페이지 크기보다 클 수 있다.
-        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockListRow::itemId).toList());
+        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList());
         String keyword = normalizedKeyword(request.keyword());
 
         // 코드나 이름으로 검색하고, 부품 정보를 붙여 계산한 재고 상태로 필터링한 뒤 정렬한다.
@@ -101,8 +101,8 @@ public class StockService {
     // 최근 조정 건수는 이력 목록과 같은 결과가 나오도록 비활성 창고의 조정도 센다.
     public StockOverviewResponse getOverview(AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
-        List<StockListRow> rows = stockRepository.findActiveWarehouseRows(scope.warehouseId(), null);
-        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockListRow::itemId).toList());
+        List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(scope.warehouseId(), null);
+        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList());
 
         // 목록과 같은 기준으로 현재고와 안전재고를 비교해 각 행의 재고 상태를 계산한다.
         List<StockSummaryResponse> stocks = rows.stream()
@@ -111,7 +111,7 @@ public class StockService {
 
         // 여러 창고에 같은 부품이 있어도 활성 부품 한 종류로 센다.
         long totalSkuCount = rows.stream()
-                .map(StockListRow::itemId)
+                .map(StockQueryDto::itemId)
                 .distinct()
                 .filter(itemId -> items.containsKey(itemId) && items.get(itemId).active())
                 .count();
