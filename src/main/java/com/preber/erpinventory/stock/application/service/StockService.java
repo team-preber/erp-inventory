@@ -5,6 +5,7 @@ import com.preber.erpcommon.web.request.SortParser;
 import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
+import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
@@ -30,7 +31,6 @@ import java.text.Collator;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -53,7 +53,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class StockService {
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final int RECENT_ADJUSTMENT_DAYS = 7;
     private static final int RECENT_MOVEMENT_LIMIT = 5;
     private static final Collator KOREAN_COLLATOR = Collator.getInstance(Locale.KOREAN);
@@ -153,9 +152,9 @@ public class StockService {
 
     // 오늘 포함 최근 7개 서울 달력일. 종료 시각은 내일 00:00 미만이다.
     private long countRecentAdjustments(StockAccessScope scope) {
-        LocalDate today = clock.instant().atZone(SEOUL).toLocalDate();
-        Instant from = today.minusDays(RECENT_ADJUSTMENT_DAYS - 1).atStartOfDay(SEOUL).toInstant();
-        Instant to = today.plusDays(1).atStartOfDay(SEOUL).toInstant();
+        LocalDate today = BusinessDate.today(clock);
+        Instant from = today.minusDays(RECENT_ADJUSTMENT_DAYS - 1).atStartOfDay(BusinessDate.ZONE).toInstant();
+        Instant to = today.plusDays(1).atStartOfDay(BusinessDate.ZONE).toInstant();
 
         // 권한 범위와 기간에 해당하는 재고 변동 중 수동 조정만 센다.
         return stockMovementRepository.countMatching(new StockMovementSearchCondition(

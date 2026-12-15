@@ -19,7 +19,7 @@ public record StockAccessScope(Long warehouseId) {
         if (user.warehouseId() == null) {
             throw new WarehouseException(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND);
         }
-            return new StockAccessScope(user.warehouseId());
+        return new StockAccessScope(user.warehouseId());
     }
 
     public boolean isCompanyWide() {

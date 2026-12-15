@@ -141,9 +141,13 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
 
     // 동률은 id 오름차순으로 고정한다. 기록 시각 내림차순만 id도 내림차순이다.
     private OrderSpecifier<?>[] orderOf(SortSpec<StockMovementSortField> sort, Map<Long, Integer> itemNameOrder) {
+        if (sort.field() == StockMovementSortField.ITEM_NAME && (itemNameOrder == null || itemNameOrder.isEmpty())) {
+            return new OrderSpecifier<?>[] {stockMovement.id.asc()};
+        }
+
         ComparableExpressionBase<?> key = switch (sort.field()) {
             case CREATED_AT -> stockMovement.createdAt;
-            case ITEM_NAME -> itemNameRank(itemNameOrder);
+            case ITEM_NAME -> itemNameRank(itemNameOrder, sort.isAscending());
             case WAREHOUSE_NAME -> warehouse.name;
             case MOVEMENT_TYPE -> movementTypeRank();
             case DELTA_QUANTITY -> stockMovement.deltaQuantity;
@@ -155,12 +159,8 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
         };
     }
 
-    // 순위가 없는 부품(Item에서 찾지 못한 부품)은 맨 뒤로 보낸다.
-    // 순위가 하나도 없으면 범위 안에 재고 행이 없어 이력도 없으므로 id로만 정렬된다.
-    private ComparableExpressionBase<?> itemNameRank(Map<Long, Integer> itemNameOrder) {
-        if (itemNameOrder == null || itemNameOrder.isEmpty()) {
-            return stockMovement.id;
-        }
+    // 실제 순위는 0부터 시작한다. 순위가 없는 부품은 정렬 방향에 따라 맨 뒤로 보낸다.
+    private NumberExpression<Integer> itemNameRank(Map<Long, Integer> itemNameOrder, boolean ascending) {
         CaseBuilder.Cases<Integer, NumberExpression<Integer>> cases = null;
         for (Map.Entry<Long, Integer> entry : itemNameOrder.entrySet()) {
             BooleanExpression itemMatched = stock.itemId.eq(entry.getKey());
@@ -170,7 +170,7 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
                 cases = cases.when(itemMatched).then(entry.getValue());
             }
         }
-        return cases.otherwise(Integer.MAX_VALUE);
+        return cases.otherwise(ascending ? Integer.MAX_VALUE : -1);
     }
 
     // StockMovementResponseType.of와 같은 규칙으로 화면 유형의 선언 순서를 순위로 쓴다.

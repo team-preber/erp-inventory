@@ -3,6 +3,7 @@ package com.preber.erpinventory.stock.domain.repository;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface StockRepositoryCustom {
 
@@ -12,6 +13,6 @@ public interface StockRepositoryCustom {
     // 부품의 활성 창고 재고 행을 창고와 함께 창고 ID 순서로 가져온다.
     List<Stock> findActiveWarehouseStocksOfItem(Long itemId, Long scopeWarehouseId);
 
-    // 범위 안(비활성 창고 포함) 재고 행의 부품 ID. 중복 없이 반환한다.
-    List<Long> findItemIds(Long scopeWarehouseId);
+    // 범위 안(비활성 창고 포함) 재고 행의 부품 ID별 저장된 부품 코드.
+    Map<Long, String> findItemSkus(Long scopeWarehouseId);
 }

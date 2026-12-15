@@ -219,6 +219,48 @@ class StockServiceTest {
             assertThat(page.isHasNext()).isTrue();
         }
 
+        // 검색어 "01"은 부품 코드가 -01로 끝나는 행(1, 2, 3, 4)만 남기고 OLD-PART-99(5)를 뺀다.
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("검색어로 거른 결과를 정렬해 첫 번째와 두 번째 페이지로 나눈다")
+        void sortsAndPagesFilteredResult(String sort, List<Long> expectedIds) {
+            List<Long> filteredIds = expectedIds.stream().filter(id -> id != 5L).toList();
+
+            PageResponse<StockSummaryResponse> first = getStocks(search("01", null, 0, 2, sort));
+            PageResponse<StockSummaryResponse> second = getStocks(search("01", null, 1, 2, sort));
+
+            assertThat(first.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactlyElementsOf(filteredIds.subList(0, 2));
+            assertThat(second.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactlyElementsOf(filteredIds.subList(2, 4));
+            assertThat(first.getTotalElements()).isEqualTo(4);
+            assertThat(first.getTotalPages()).isEqualTo(2);
+            assertThat(first.isHasNext()).isTrue();
+            assertThat(second.getTotalElements()).isEqualTo(4);
+            assertThat(second.isHasNext()).isFalse();
+        }
+
+        // 상태 NORMAL은 부산 창고의 엔진오일(4)과 Item에서 찾지 못한 OLD-PART-99(5) 두 행만 남긴다.
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("상태로 거른 결과를 정렬해 첫 번째와 두 번째 페이지로 나눈다")
+        void sortsAndPagesStatusFilteredResult(String sort, List<Long> expectedIds) {
+            List<Long> filteredIds = expectedIds.stream().filter(id -> id == 4L || id == 5L).toList();
+
+            PageResponse<StockSummaryResponse> first = getStocks(search(null, StockStatus.NORMAL, 0, 1, sort));
+            PageResponse<StockSummaryResponse> second = getStocks(search(null, StockStatus.NORMAL, 1, 1, sort));
+
+            assertThat(first.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactly(filteredIds.get(0));
+            assertThat(second.getContent()).extracting(StockSummaryResponse::id)
+                    .containsExactly(filteredIds.get(1));
+            assertThat(first.getTotalElements()).isEqualTo(2);
+            assertThat(first.getTotalPages()).isEqualTo(2);
+            assertThat(first.isHasNext()).isTrue();
+            assertThat(second.getTotalElements()).isEqualTo(2);
+            assertThat(second.isHasNext()).isFalse();
+        }
+
         @Test
         @DisplayName("부족 우선 정렬은 상태 순서 다음 현재고/안전재고 비율 오름차순이고 안전재고 0은 같은 상태의 뒤다")
         void sortsByShortagePriority() {

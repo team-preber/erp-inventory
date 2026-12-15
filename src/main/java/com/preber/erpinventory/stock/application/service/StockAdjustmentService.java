@@ -2,6 +2,7 @@ package com.preber.erpinventory.stock.application.service;
 
 import com.preber.erpinventory.global.jpa.ConstraintViolations;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
+import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
@@ -19,7 +20,6 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
 import java.time.Clock;
-import java.time.ZoneId;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -38,7 +38,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class StockAdjustmentService {
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final String IDEMPOTENCY_KEY_PREFIX = "ADJ:";
     private static final String STOCK_UNIQUE_CONSTRAINT = "uk_stocks_warehouse_item";
     private static final String IDEMPOTENCY_KEY_UNIQUE_CONSTRAINT = "uk_stock_movements_idempotency_key";
@@ -187,7 +186,7 @@ public class StockAdjustmentService {
 
     // ADJ-YYYY-NNNN. 연도는 서울 기준이고 일련번호는 연도가 바뀌어도 이어진다. 4자리를 넘으면 자리수를 늘린다.
     private String nextAdjustmentNumber() {
-        int year = clock.instant().atZone(SEOUL).getYear();
+        int year = BusinessDate.today(clock).getYear();
         return String.format(Locale.ROOT, "ADJ-%d-%04d", year, stockMovementRepository.nextAdjustmentNumberSequence());
     }
 }
