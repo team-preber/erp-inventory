@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -261,6 +262,53 @@ class StockMovementRepositoryTest {
         assertThat(result)
                 .as("정렬 결과 이력 ID %s", result.stream().map(StockMovement::getId).toList())
                 .isSortedAccordingTo(expected);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Sort.Direction.class)
+    @DisplayName("같은 부품명은 이력 ID 오름차순이고 부품명을 찾지 못한 이력은 양방향 모두 뒤에 온다")
+    void sortsEqualAndMissingItemNamesBeforePagination(Sort.Direction direction) {
+        Stock namedItem = stockRepository.save(stock(seoul, 3L, "SKU-3"));
+        Stock missingItem = stockRepository.save(stock(seoul, 4L, "SKU-4"));
+        StockMovement firstMissing = save(missingItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                1, DAY_1);
+        StockMovement firstSameName = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                1, DAY_1);
+        StockMovement differentName = save(namedItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                1, DAY_1);
+        StockMovement secondSameName = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                1, DAY_1);
+        StockMovement secondMissing = save(missingItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                1, DAY_1);
+        flushAndClear();
+
+        StockMovementSearchCondition condition = new StockMovementSearchCondition(
+                null, null, null, seoul.getId(), null, null, null, null);
+        SortSpec<StockMovementSortField> sort = new SortSpec<>(StockMovementSortField.ITEM_NAME, direction);
+        Map<Long, Integer> itemNameOrder = Map.of(1L, 0, 2L, 0, 3L, 1);
+
+        Page<StockMovement> firstPage = stockMovementRepository.search(condition, sort, itemNameOrder, PageRequest.of(0, 3));
+        Page<StockMovement> secondPage = stockMovementRepository.search(condition, sort, itemNameOrder, PageRequest.of(1, 3));
+
+        List<Long> expectedFirstPage = direction.isAscending()
+                ? List.of(firstSameName.getId(), secondSameName.getId(), differentName.getId())
+                : List.of(differentName.getId(), firstSameName.getId(), secondSameName.getId());
+        assertThat(firstPage.getContent()).extracting(StockMovement::getId).containsExactlyElementsOf(expectedFirstPage);
+        assertThat(secondPage.getContent()).extracting(StockMovement::getId)
+                .containsExactly(firstMissing.getId(), secondMissing.getId());
+    }
+
+    @Test
+    @DisplayName("부품명을 모두 찾지 못하면 내림차순 요청에서도 이력 ID 오름차순으로 정렬한다")
+    void sortsByIdWhenEveryItemNameIsMissing() {
+        StockMovement first = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement second = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        flushAndClear();
+
+        Page<StockMovement> page = stockMovementRepository.search(condition(seoul.getId(), null),
+                new SortSpec<>(StockMovementSortField.ITEM_NAME, Sort.Direction.DESC), Map.of(), FIRST_PAGE);
+
+        assertThat(page.getContent()).extracting(StockMovement::getId).containsExactly(first.getId(), second.getId());
     }
 
     @Test
