@@ -6,7 +6,6 @@ import static com.preber.erpinventory.warehouse.domain.model.QWarehouse.warehous
 
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
-import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -22,7 +21,7 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     @Override
     public List<StockQueryDto> findActiveWarehouseRows(Long scopeWarehouseId, Collection<Long> warehouseIds) {
         return queryFactory
-                .select(Projections.constructor(StockQueryDto.class,
+                .select(new QStockQueryDto(
                         stock.id,
                         stock.itemId,
                         stock.itemSku,
@@ -56,7 +55,7 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     @Override
     public List<StockItemSkuQueryDto> findItemSkus(Long scopeWarehouseId) {
         return queryFactory
-                .selectDistinct(Projections.constructor(StockItemSkuQueryDto.class, stock.itemId, stock.itemSku))
+                .selectDistinct(new QStockItemSkuQueryDto(stock.itemId, stock.itemSku))
                 .from(stock)
                 .where(scopeWarehouseId == null ? null : stock.warehouse.id.eq(scopeWarehouseId))
                 .fetch();

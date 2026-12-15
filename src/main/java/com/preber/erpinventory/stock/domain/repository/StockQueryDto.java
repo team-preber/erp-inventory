@@ -1,5 +1,6 @@
 package com.preber.erpinventory.stock.domain.repository;
 
+import com.querydsl.core.annotations.QueryProjection;
 import java.time.Instant;
 
 /**
@@ -9,4 +10,8 @@ import java.time.Instant;
  */
 public record StockQueryDto(Long id, Long itemId, String itemSku, Long warehouseId, String warehouseName,
                            long currentQuantity, Instant lastAdjustedAt) {
+
+    @QueryProjection
+    public StockQueryDto {
+    }
 }
