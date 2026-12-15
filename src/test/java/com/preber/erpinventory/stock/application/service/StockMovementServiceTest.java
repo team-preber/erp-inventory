@@ -168,8 +168,8 @@ class StockMovementServiceTest {
         @Test
         @DisplayName("검색어는 범위 안 부품의 코드나 이름으로 맞는 부품 ID를 찾아 조건에 넣는다")
         void filtersByKeywordItems() {
-            given(stockRepository.findItemIds(20L)).willReturn(List.of(214L, 215L));
-            given(stockItemReader.readItems(List.of(214L, 215L))).willReturn(Map.of(
+            given(stockRepository.findItemSkus(20L)).willReturn(Map.of(214L, "ENG-OIL", 215L, "BRK-PAD"));
+            given(stockItemReader.readItems(Set.of(214L, 215L))).willReturn(Map.of(
                     214L, item(214, "ENG-OIL", "엔진오일"), 215L, item(215, "BRK-PAD", "브레이크 패드")));
             given(stockMovementRepository.search(any(), any(), anyMap(), any()))
                     .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 50), 0));
@@ -187,10 +187,27 @@ class StockMovementServiceTest {
         }
 
         @Test
+        @DisplayName("Item에서 찾지 못한 부품도 저장된 부품 코드로 찾는다")
+        void filtersByStoredSkuWhenItemIsMissing() {
+            given(stockRepository.findItemSkus(null)).willReturn(Map.of(214L, "ENG-OIL", 299L, "OLD-PART-99"));
+            given(stockItemReader.readItems(Set.of(214L, 299L)))
+                    .willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
+            given(stockMovementRepository.search(any(), any(), anyMap(), any()))
+                    .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 50), 0));
+
+            stockMovementService.getMovements(search("old-part", null, null, null, null, null), ADMIN);
+
+            ArgumentCaptor<StockMovementSearchCondition> condition =
+                    ArgumentCaptor.forClass(StockMovementSearchCondition.class);
+            verify(stockMovementRepository).search(condition.capture(), any(), anyMap(), any());
+            assertThat(condition.getValue().itemIds()).containsExactly(299L);
+        }
+
+        @Test
         @DisplayName("검색어에 맞는 부품이 없으면 이력을 조회하지 않고 빈 페이지를 반환한다")
         void returnsEmptyPageWhenNoItemMatches() {
-            given(stockRepository.findItemIds(null)).willReturn(List.of(214L));
-            given(stockItemReader.readItems(List.of(214L))).willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
+            given(stockRepository.findItemSkus(null)).willReturn(Map.of(214L, "ENG-OIL"));
+            given(stockItemReader.readItems(Set.of(214L))).willReturn(Map.of(214L, item(214, "ENG-OIL", "엔진오일")));
 
             PageResponse<StockMovementSummaryResponse> page = stockMovementService.getMovements(
                     search("없는부품", null, null, null, null, null), ADMIN);
@@ -203,8 +220,9 @@ class StockMovementServiceTest {
         @Test
         @DisplayName("부품명 정렬은 이름순 순위를 넘기고 같은 이름의 서로 다른 부품에는 같은 순위를 준다")
         void passesItemNameOrder() {
-            given(stockRepository.findItemIds(null)).willReturn(List.of(214L, 215L, 216L));
-            given(stockItemReader.readItems(List.of(214L, 215L, 216L))).willReturn(Map.of(
+            given(stockRepository.findItemSkus(null)).willReturn(
+                    Map.of(214L, "ENG-OIL", 215L, "BRK-PAD-FR", 216L, "BRK-PAD-RR"));
+            given(stockItemReader.readItems(Set.of(214L, 215L, 216L))).willReturn(Map.of(
                     214L, item(214, "ENG-OIL", "엔진오일"),
                     215L, item(215, "BRK-PAD-FR", "브레이크 패드"),
                     216L, item(216, "BRK-PAD-RR", "브레이크 패드")));

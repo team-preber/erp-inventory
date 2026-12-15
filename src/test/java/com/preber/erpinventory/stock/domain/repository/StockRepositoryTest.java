@@ -21,6 +21,7 @@ import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,15 +162,16 @@ class StockRepositoryTest {
     }
 
     @Test
-    @DisplayName("범위 창고의 부품 ID를 비활성 창고까지 포함해 중복 없이 찾는다")
-    void findItemIds() {
+    @DisplayName("범위 창고의 부품 ID별 저장된 부품 코드를 비활성 창고까지 포함해 찾는다")
+    void findItemSkus() {
         save(closed, 1L, 0);
         save(closed, 2L, 0);
         save(seoul, 1L, 0);
         flushAndClear();
 
-        assertThat(stockRepository.findItemIds(closed.getId())).containsExactlyInAnyOrder(1L, 2L);
-        assertThat(stockRepository.findItemIds(null)).contains(1L, 2L).doesNotHaveDuplicates();
+        assertThat(stockRepository.findItemSkus(closed.getId())).containsExactlyInAnyOrderEntriesOf(
+                Map.of(1L, "SKU-1", 2L, "SKU-2"));
+        assertThat(stockRepository.findItemSkus(null)).containsEntry(1L, "SKU-1").containsEntry(2L, "SKU-2");
     }
 
     @Test

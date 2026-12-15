@@ -12,6 +12,8 @@ import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
@@ -54,12 +56,15 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     }
 
     @Override
-    public List<Long> findItemIds(Long scopeWarehouseId) {
+    public Map<Long, String> findItemSkus(Long scopeWarehouseId) {
         return queryFactory
-                .selectDistinct(stock.itemId)
+                .selectDistinct(stock.itemId, stock.itemSku)
                 .from(stock)
                 .where(scopeWarehouseId == null ? null : stock.warehouse.id.eq(scopeWarehouseId))
-                .fetch();
+                .fetch().stream()
+                // 부품 코드는 Item에서 바뀌지 않아 부품마다 하나다.
+                .collect(Collectors.toMap(row -> row.get(stock.itemId), row -> row.get(stock.itemSku),
+                        (first, second) -> first));
     }
 
     private BooleanExpression warehouseIdEq(Long warehouseId) {

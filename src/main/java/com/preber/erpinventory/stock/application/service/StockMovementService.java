@@ -80,9 +80,11 @@ public class StockMovementService {
 
         String keyword = request.keyword();
         boolean itemNameSort = sort.field() == StockMovementSortField.ITEM_NAME;
+        Map<Long, String> scopeSkus = Map.of();
         Map<Long, ItemResponse> scopeItems = Map.of();
         if (keyword != null || itemNameSort) {
-            scopeItems = stockItemReader.readItems(stockRepository.findItemIds(scope.warehouseId()));
+            scopeSkus = stockRepository.findItemSkus(scope.warehouseId());
+            scopeItems = stockItemReader.readItems(scopeSkus.keySet());
         }
 
         // 부품명 정렬 or 키워드 검색이 존재하는 경우 -> item 전체 조회
@@ -91,7 +93,7 @@ public class StockMovementService {
         // 검색어 - 검색어가 없으면 null로 필터를 생략한다.
         List<Long> keywordItemIds = null;
         if (keyword != null) {
-            keywordItemIds = matchingItemIds(scopeItems, keyword);
+            keywordItemIds = matchingItemIds(scopeSkus, scopeItems, keyword);
 
             // 일치 부품이 0 개면 바로 빈 페이지 반환한다.
             if (keywordItemIds.isEmpty()) {
@@ -196,14 +198,23 @@ public class StockMovementService {
                 .toList());
     }
 
-    // 부품 코드 또는 부품명 부분 일치, 대소문자 무시
-    private static List<Long> matchingItemIds(Map<Long, ItemResponse> items, String keyword) {
+    // 부품 코드 또는 부품명 부분 일치, 대소문자 무시.
+    // 부품 코드는 재고에 저장된 값으로 비교해, Item에서 찾지 못한 부품도 부품 코드로 찾는다.
+    private static List<Long> matchingItemIds(Map<Long, String> skus, Map<Long, ItemResponse> items, String keyword) {
         String lowercaseKeyword = keyword.toLowerCase(Locale.ROOT);
-        return items.values().stream()
-                .filter(item -> item.sku().toLowerCase(Locale.ROOT).contains(lowercaseKeyword)
-                        || item.name().toLowerCase(Locale.ROOT).contains(lowercaseKeyword))
-                .map(ItemResponse::id)
+        return skus.entrySet().stream()
+                .filter(entry -> containsIgnoreCase(entry.getValue(), lowercaseKeyword)
+                        || containsIgnoreCase(nameOf(items.get(entry.getKey())), lowercaseKeyword))
+                .map(Map.Entry::getKey)
                 .toList();
+    }
+
+    private static boolean containsIgnoreCase(String text, String lowercaseKeyword) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(lowercaseKeyword);
+    }
+
+    private static String nameOf(ItemResponse item) {
+        return item == null ? null : item.name();
     }
 
     // 같은 이름에는 같은 순위를 부여해 이력 ID로 동률을 정렬할 수 있게 한다.
