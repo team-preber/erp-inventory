@@ -56,17 +56,22 @@ public class StockAdjustmentService {
         ItemResponse item = stockItemReader.readItem(request.itemId());
         String ledgerKey = IDEMPOTENCY_KEY_PREFIX + idempotencyKey;
 
+        // TransactionTemplate으로 Item 호출을 트랜잭션 밖에서 끝낸 뒤 재고 변경과 원장 저장을 한 트랜잭션으로 묶는다.
+        // 충돌로 재고 조정이 롤백되면 새 트랜잭션에서 같은 키의 원장을 확인한다.
         try {
             return transactionTemplate.execute(status -> adjustInTransaction(request, ledgerKey, user.userId(), item));
         } catch (DataIntegrityViolationException exception) {
+            // 같은 키의 요청이 원장을 먼저 저장한 경우, 처리 결과를 확인한다.
             if (ConstraintViolations.isViolationOf(exception, IDEMPOTENCY_KEY_UNIQUE_CONSTRAINT)) {
                 return replayAfterRace(request, ledgerKey, user.userId(), item, () -> exception);
             }
+            // 같은 창고와 부품의 재고 행이 먼저 생성된 경우, 같은 키의 원장이 없으면 버전 충돌로 처리한다.
             if (ConstraintViolations.isViolationOf(exception, STOCK_UNIQUE_CONSTRAINT)) {
                 return replayAfterRace(request, ledgerKey, user.userId(), item, StockAdjustmentService::versionConflict);
             }
             throw exception;
         } catch (OptimisticLockingFailureException exception) {
+            // 버전 검사 뒤 다른 요청이 먼저 재고를 변경하면 JPA가 저장 시점에 버전 충돌을 감지한다.
             return replayAfterRace(request, ledgerKey, user.userId(), item, StockAdjustmentService::versionConflict);
         } catch (StockException exception) { // 원장 조회 직후 같은 키의 요청이 먼저 커밋하면, 저장 전 재고 버전 검사에서 충돌 가능
             // 버전 충돌 외의 업무 오류는 원장 재확인 없이 그대로 전달한다.
