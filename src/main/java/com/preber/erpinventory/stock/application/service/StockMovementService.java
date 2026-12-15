@@ -13,6 +13,7 @@ import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
+import com.preber.erpinventory.stock.domain.repository.StockItemSkuQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSortField;
@@ -80,11 +81,11 @@ public class StockMovementService {
 
         String keyword = request.keyword();
         boolean itemNameSort = sort.field() == StockMovementSortField.ITEM_NAME;
-        Map<Long, String> scopeSkus = Map.of();
+        List<StockItemSkuQueryDto> scopeSkus = List.of();
         Map<Long, ItemResponse> scopeItems = Map.of();
         if (keyword != null || itemNameSort) {
             scopeSkus = stockRepository.findItemSkus(scope.warehouseId());
-            scopeItems = stockItemReader.readItems(scopeSkus.keySet());
+            scopeItems = stockItemReader.readItems(scopeSkus.stream().map(StockItemSkuQueryDto::itemId).toList());
         }
 
         // 부품명 정렬 or 키워드 검색이 존재하는 경우 -> item 전체 조회
@@ -200,12 +201,13 @@ public class StockMovementService {
 
     // 부품 코드 또는 부품명 부분 일치, 대소문자 무시.
     // 부품 코드는 재고에 저장된 값으로 비교해, Item에서 찾지 못한 부품도 부품 코드로 찾는다.
-    private static List<Long> matchingItemIds(Map<Long, String> skus, Map<Long, ItemResponse> items, String keyword) {
+    private static List<Long> matchingItemIds(List<StockItemSkuQueryDto> skus, Map<Long, ItemResponse> items,
+                                              String keyword) {
         String lowercaseKeyword = keyword.toLowerCase(Locale.ROOT);
-        return skus.entrySet().stream()
-                .filter(entry -> containsIgnoreCase(entry.getValue(), lowercaseKeyword)
-                        || containsIgnoreCase(nameOf(items.get(entry.getKey())), lowercaseKeyword))
-                .map(Map.Entry::getKey)
+        return skus.stream()
+                .filter(sku -> containsIgnoreCase(sku.itemSku(), lowercaseKeyword)
+                        || containsIgnoreCase(nameOf(items.get(sku.itemId())), lowercaseKeyword))
+                .map(StockItemSkuQueryDto::itemId)
                 .toList();
     }
 

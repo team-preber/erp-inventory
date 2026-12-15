@@ -21,7 +21,6 @@ import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -109,13 +108,13 @@ class StockRepositoryTest {
                     Instant.parse("2026-12-05T00:00:00Z"));
             flushAndClear();
 
-            List<StockListRow> rows = stockRepository.findActiveWarehouseRows(
+            List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(
                     null, List.of(seoul.getId(), gangnam.getId(), closed.getId()));
 
             assertThat(rows).containsExactlyInAnyOrder(
-                    new StockListRow(adjusted.getId(), 1L, "SKU-1", seoul.getId(), "서울 창고", 10,
+                    new StockQueryDto(adjusted.getId(), 1L, "SKU-1", seoul.getId(), "서울 창고", 10,
                             Instant.parse("2026-12-03T00:00:00Z")),
-                    new StockListRow(notAdjusted.getId(), 1L, "SKU-1", gangnam.getId(), "강남지점", 0, null));
+                    new StockQueryDto(notAdjusted.getId(), 1L, "SKU-1", gangnam.getId(), "강남지점", 0, null));
         }
 
         @Test
@@ -125,9 +124,9 @@ class StockRepositoryTest {
             Stock branchStock = save(gangnam, 2L, 3);
             flushAndClear();
 
-            List<StockListRow> rows = stockRepository.findActiveWarehouseRows(gangnam.getId(), null);
+            List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(gangnam.getId(), null);
 
-            assertThat(rows).extracting(StockListRow::id).containsExactly(branchStock.getId());
+            assertThat(rows).extracting(StockQueryDto::id).containsExactly(branchStock.getId());
         }
 
         @Test
@@ -136,7 +135,7 @@ class StockRepositoryTest {
             save(seoul, 1L, 10);
             flushAndClear();
 
-            List<StockListRow> rows = stockRepository.findActiveWarehouseRows(gangnam.getId(), List.of(seoul.getId()));
+            List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(gangnam.getId(), List.of(seoul.getId()));
 
             assertThat(rows).isEmpty();
         }
@@ -169,9 +168,11 @@ class StockRepositoryTest {
         save(seoul, 1L, 0);
         flushAndClear();
 
-        assertThat(stockRepository.findItemSkus(closed.getId())).containsExactlyInAnyOrderEntriesOf(
-                Map.of(1L, "SKU-1", 2L, "SKU-2"));
-        assertThat(stockRepository.findItemSkus(null)).containsEntry(1L, "SKU-1").containsEntry(2L, "SKU-2");
+        assertThat(stockRepository.findItemSkus(closed.getId())).containsExactlyInAnyOrder(
+                new StockItemSkuQueryDto(1L, "SKU-1"), new StockItemSkuQueryDto(2L, "SKU-2"));
+        assertThat(stockRepository.findItemSkus(null))
+                .contains(new StockItemSkuQueryDto(1L, "SKU-1"), new StockItemSkuQueryDto(2L, "SKU-2"))
+                .doesNotHaveDuplicates();
     }
 
     @Test
