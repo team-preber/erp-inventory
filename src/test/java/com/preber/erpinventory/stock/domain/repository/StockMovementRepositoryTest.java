@@ -39,8 +39,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -319,7 +320,8 @@ class StockMovementRepositoryTest {
     }
 
     @ParameterizedTest(name = "메모 {0}")
-    @CsvSource(value = {"NULL", "'  '"}, nullValues = "NULL")
+    @NullSource
+    @ValueSource(strings = {"  ", "\t\n"})
     @DisplayName("기타 사유 조정에 메모가 없거나 공백이면 CK_STOCK_MOVEMENTS_ADJUST_OTHER_MEMO 위반이다")
     void rejectsOtherWithoutMemo(String memo) {
         assertThatThrownBy(() -> stockMovementRepository.saveAndFlush(
