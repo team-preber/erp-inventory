@@ -24,7 +24,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -79,8 +80,8 @@ public class StockController {
     @GetMapping
     public ErpResponse<PageResponse<StockSummaryResponse>> getStocks(
             @ParameterObject @Valid @ModelAttribute StockSearchRequest request,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockService.getStocks(request, AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockService.getStocks(request, AuthenticatedUser.from(jwt)));
     }
 
     @Operation(
@@ -101,8 +102,8 @@ public class StockController {
     @AllRoles
     @GetMapping("/overview")
     public ErpResponse<StockOverviewResponse> getOverview(
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockService.getOverview(AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockService.getOverview(AuthenticatedUser.from(jwt)));
     }
 
     @Operation(
@@ -133,8 +134,8 @@ public class StockController {
     public ErpResponse<ItemStockResponse> getItemStock(
             @Parameter(description = "부품 ID (Item 서비스)", example = "214")
             @PathVariable @Positive Long itemId,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockService.getItemStock(itemId, AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockService.getItemStock(itemId, AuthenticatedUser.from(jwt)));
     }
 
     @Operation(
@@ -164,8 +165,8 @@ public class StockController {
     @GetMapping("/current-quantity")
     public ErpResponse<CurrentStockResponse> getCurrentStock(
             @ParameterObject @Valid @ModelAttribute CurrentStockSearchRequest request,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockService.getCurrentStock(request, AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockService.getCurrentStock(request, AuthenticatedUser.from(jwt)));
     }
 
     @Operation(
@@ -215,10 +216,10 @@ public class StockController {
                     example = "6a27d7b0-c424-4e3c-9ab4-5b773f6bd43e", required = true)
             @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
             @RequestBody @Valid StockAdjustmentRequest request,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+            @AuthenticationPrincipal Jwt jwt) {
         validateIdempotencyKey(idempotencyKey);
         return ErpResponse.created(
-                stockAdjustmentService.adjust(request, idempotencyKey, AuthenticatedUser.from(authentication)));
+                stockAdjustmentService.adjust(request, idempotencyKey, AuthenticatedUser.from(jwt)));
     }
 
     // 헤더에 제약 어노테이션을 달면 메서드 검증으로 처리되어 본문 검증 오류의 필드 목록까지 응답에서 빠진다.
