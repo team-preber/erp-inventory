@@ -1,6 +1,8 @@
 package com.preber.erpinventory.stock.domain.model;
 
 import com.preber.erpinventory.global.entity.BaseTimeEntity;
+import com.preber.erpinventory.stock.exception.StockErrorCode;
+import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.domain.model.Warehouse;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -48,7 +50,7 @@ public class Stock extends BaseTimeEntity {
     private long currentQuantity;
 
     @Column(name = "reserved_quantity", nullable = false)
-    private long reservedQuantity;
+    private long reservedQuantity; // TODO 박현제 (26.12.14) : 요구사항에서 shipped 상태가 사라지면서 남기는 게 의미 있을지 MVP 이후 논의 필요
 
     @Version
     @Column(nullable = false)
@@ -63,4 +65,24 @@ public class Stock extends BaseTimeEntity {
         this.reservedQuantity = 0L;
     }
 
+    // 수동 조정으로 현재고를 바꾼다. 결과는 0 이상이어야 하고 예약 재고보다 적을 수 없으며, 지금과 달라야 한다.
+    public void adjustTo(long newQuantity) {
+        if (newQuantity < 0) {
+            throw new StockException(StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+        }
+        if (newQuantity < reservedQuantity) {
+            throw new StockException(StockErrorCode.STOCK_BELOW_RESERVED);
+        }
+        if (newQuantity == currentQuantity) {
+            throw new StockException(StockErrorCode.STOCK_ADJUSTMENT_NO_CHANGE);
+        }
+        this.currentQuantity = newQuantity;
+    }
+
+    // 조정 요청이 읽은 버전과 지금 버전이 같아야 한다. 새 재고 행을 만들 요청은 버전이 없어야 한다(null).
+    public void validateVersion(Long expectedVersion) {
+        if (!version.equals(expectedVersion)) {
+            throw new StockException(StockErrorCode.STOCK_VERSION_CONFLICT);
+        }
+    }
 }

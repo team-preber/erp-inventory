@@ -1,0 +1,75 @@
+package com.preber.erpinventory.stock.domain.fixture;
+
+import com.preber.erpinventory.stock.domain.model.Stock;
+import com.preber.erpinventory.stock.domain.model.StockInputMethod;
+import com.preber.erpinventory.stock.domain.model.StockMovement;
+import com.preber.erpinventory.stock.domain.model.StockMovementType;
+import com.preber.erpinventory.stock.domain.model.StockReferenceType;
+import java.time.Instant;
+import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * 테스트용 재고 이력을 만든다. 멱등 키는 겹치지 않게 무작위로 채운다.
+ * DB에 저장할 이력은 {@link #movement}, {@link #adjustment}, {@link #fieldOutbound}로,
+ * 저장하지 않는 단위 테스트용 이력은 {@link #withId}로 id와 기록 시각을 넣는다.
+ */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class StockMovementFixture {
+
+    public static StockMovement movement(Stock stock, StockMovementType movementType, StockReferenceType referenceType,
+                                         long deltaQuantity) {
+        return StockMovement.builder()
+                .stock(stock)
+                .movementType(movementType)
+                .deltaQuantity(deltaQuantity)
+                .previousQuantity(stock.getCurrentQuantity())
+                .referenceType(referenceType)
+                .referenceNumber(referenceType.name() + "-0001")
+                .reason("테스트")
+                .actorUserId(1L)
+                .idempotencyKey(UUID.randomUUID().toString())
+                .build();
+    }
+
+    public static StockMovement adjustment(Stock stock, long previousQuantity, long deltaQuantity, String reason,
+                                           String memo, Long actorUserId, String idempotencyKey) {
+        return StockMovement.builder()
+                .stock(stock)
+                .movementType(StockMovementType.ADJUST)
+                .deltaQuantity(deltaQuantity)
+                .previousQuantity(previousQuantity)
+                .referenceType(StockReferenceType.MANUAL_ADJUSTMENT)
+                .referenceNumber("ADJ-2026-0001")
+                .reason(reason)
+                .memo(memo)
+                .actorUserId(actorUserId)
+                .idempotencyKey(idempotencyKey)
+                .build();
+    }
+
+    public static StockMovement fieldOutbound(Stock stock, long deltaQuantity, long unitPrice) {
+        return StockMovement.builder()
+                .stock(stock)
+                .movementType(StockMovementType.OUTBOUND)
+                .deltaQuantity(deltaQuantity)
+                .previousQuantity(stock.getCurrentQuantity())
+                .referenceType(StockReferenceType.FIELD_OUTBOUND)
+                .referenceNumber("WO-1207-0103")
+                .reason("REPAIR")
+                .inputMethod(StockInputMethod.BARCODE_SCAN)
+                .unitPrice(unitPrice)
+                .actorUserId(1L)
+                .idempotencyKey(UUID.randomUUID().toString())
+                .build();
+    }
+
+    /** id와 기록 시각을 넣은 단위 테스트용 이력. DB에 저장하지 않는다. */
+    public static StockMovement withId(StockMovement movement, Long id, Instant createdAt) {
+        ReflectionTestUtils.setField(movement, "id", id);
+        ReflectionTestUtils.setField(movement, "createdAt", createdAt);
+        return movement;
+    }
+}

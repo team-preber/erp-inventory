@@ -1,0 +1,232 @@
+package com.preber.erpinventory.stock.api.controller;
+
+import com.preber.erpcommon.web.exception.CommonErrorCode;
+import com.preber.erpcommon.web.exception.CommonException;
+import com.preber.erpcommon.web.response.ErpResponse;
+import com.preber.erpcommon.web.response.PageResponse;
+import com.preber.erpinventory.global.security.AllRoles;
+import com.preber.erpinventory.global.security.AuthenticatedUser;
+import com.preber.erpinventory.global.security.ManagerRoles;
+import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
+import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
+import com.preber.erpinventory.stock.application.service.StockService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Tag(name = "재고", description = "창고별 부품 재고 조회와 조정 API")
+@ApiResponse(responseCode = "401", description = "UNAUTHORIZED: 토큰 없음, 만료, 위조")
+@ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
+@RestController
+@RequestMapping("/api/v1/stocks")
+@RequiredArgsConstructor
+public class StockController {
+
+    private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 120;
+
+    private final StockService stockService;
+    private final StockAdjustmentService stockAdjustmentService;
+
+    @Operation(
+            summary = "재고 목록 조회",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 본사 역할은 전사, 지점 역할은 소속 지점 창고의 재고만 조회한다
+                    - 활성 창고의 실제 재고 행만 반환하며 비활성 부품의 재고도 포함한다
+                    - 창고, 상태, 검색어 조건은 모두 만족해야 하고, 창고끼리는 하나라도 맞으면 된다
+                    - 상태와 안전재고는 Item 서비스의 부품 안전재고로 계산한다
+                    - 검색, 상태 계산, 정렬을 모두 마친 뒤 페이지를 나눈다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 잘못된 입력 값 (검색어 길이, 창고 ID, 상태, 페이지 번호, 페이지 크기)
+                    - SORT_NOT_ALLOWED: 지원하지 않는 정렬 필드 또는 형식
+                    """
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - WAREHOUSE_NOT_FOUND: 지점 역할이 소속 외 창고를 지정
+                    - BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음
+                    """
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @AllRoles
+    @GetMapping
+    public ErpResponse<PageResponse<StockSummaryResponse>> getStocks(
+            @ParameterObject @Valid @ModelAttribute StockSearchRequest request,
+            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+        return ErpResponse.ok(stockService.getStocks(request, AuthenticatedUser.from(authentication)));
+    }
+
+    @Operation(
+            summary = "재고 현황 조회",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 본사 역할은 전사, 지점 역할은 소속 지점 창고로 집계한다
+                    - 목록 검색 조건과 관계없이 활성 창고의 재고 행으로 집계한다
+                    - 최근 조정 건수는 오늘 포함 최근 7일(서울 날짜)의 조정 이력 수이며 비활성 창고의 이력도 센다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "404",
+            description = "BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음"
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @AllRoles
+    @GetMapping("/overview")
+    public ErpResponse<StockOverviewResponse> getOverview(
+            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+        return ErpResponse.ok(stockService.getOverview(AuthenticatedUser.from(authentication)));
+    }
+
+    @Operation(
+            summary = "부품별 재고 상세 조회",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 본사 역할은 전사, 지점 역할은 소속 지점 창고의 재고와 이력만 조회한다
+                    - 비활성 부품도 조회할 수 있다 (조정은 할 수 없다)
+                    - 창고별 재고가 없으면 빈 배열과 합계 0을 반환한다
+                    - 최근 이동은 기록 일시 내림차순 최대 5건이며 비활성 창고의 이력도 포함한다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_INPUT_VALUE: 부품 ID가 숫자가 아니거나 양수가 아님"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - STOCK_ITEM_NOT_FOUND: 부품 없음
+                    - BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음
+                    """
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @AllRoles
+    @GetMapping("/items/{itemId}")
+    public ErpResponse<ItemStockResponse> getItemStock(
+            @Parameter(description = "부품 ID (Item 서비스)", example = "214")
+            @PathVariable @Positive Long itemId,
+            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+        return ErpResponse.ok(stockService.getItemStock(itemId, AuthenticatedUser.from(authentication)));
+    }
+
+    @Operation(
+            summary = "부품, 창고 현재고 조회",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 본사 역할은 모든 창고, 지점 역할은 소속 지점 창고만 조회한다
+                    - 재고 조정 화면에서 부품과 창고를 고를 때마다 호출해 현재고와 조정 요청에 보낼 버전을 받는다
+                    - 재고 행이 없으면 현재고 0, 버전 null을 반환한다
+                    - Item 서비스를 호출하지 않으므로 부품 존재와 활성 여부는 확인하지 않는다 (조정 시 다시 검증)
+                    - 비활성 창고도 조회할 수 있다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_INPUT_VALUE: 잘못된 입력 값 (부품 ID, 창고 ID 누락 또는 양수가 아님)"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - WAREHOUSE_NOT_FOUND: 창고 없음, 또는 지점 역할이 소속 외 창고를 지정
+                    - BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음
+                    """
+    )
+    @AllRoles
+    @GetMapping("/current-quantity")
+    public ErpResponse<CurrentStockResponse> getCurrentStock(
+            @ParameterObject @Valid @ModelAttribute CurrentStockSearchRequest request,
+            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+        return ErpResponse.ok(stockService.getCurrentStock(request, AuthenticatedUser.from(authentication)));
+    }
+
+    @Operation(
+            summary = "재고 조정",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER
+                    - 활성 부품과 활성 창고의 재고만 조정할 수 있다
+                    - INCREASE는 현재고에 더하고, DECREASE는 빼고, SET은 수량을 최종 실측량으로 바꾼다
+                    - 재고 행이 없으면 version을 null로 보내고, 조정 결과가 양수일 때만 재고 행을 만든다
+                    - 조정 번호(ADJ-YYYY-NNNN)는 서버가 발급해 이력에 저장한다
+                    - 같은 Idempotency-Key와 같은 내용으로 다시 보내면 다시 조정하지 않고 최신 재고 요약을 반환한다
+                    """
+    )
+    @ApiResponse(responseCode = "201", description = "조정 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 잘못된 입력 값 (필수 값, 수량 범위, 메모 길이, Idempotency-Key 누락 또는 120자 초과)
+                    - STOCK_ADJUSTMENT_QUANTITY_ZERO: 증가, 감소 수량이 0
+                    - STOCK_ADJUSTMENT_MEMO_REQUIRED: 기타 사유의 메모 누락 또는 공백
+                    - STOCK_QUANTITY_OUT_OF_RANGE: 조정 후 재고가 음수이거나 범위를 넘음
+                    """
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - STOCK_ITEM_NOT_FOUND: 부품 없음
+                    - WAREHOUSE_NOT_FOUND: 창고 없음
+                    """
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = """
+                    - STOCK_ITEM_INACTIVE: 비활성 부품
+                    - STOCK_WAREHOUSE_INACTIVE: 비활성 창고
+                    - STOCK_BELOW_RESERVED: 조정 후 재고가 예약 재고보다 적음
+                    - STOCK_ADJUSTMENT_NO_CHANGE: 현재 재고와 같은 수량으로 조정
+                    - STOCK_VERSION_CONFLICT: 버전 불일치, 재고 행 동시 생성 (현재고를 다시 조회해야 함)
+                    - IDEMPOTENCY_KEY_REUSED: 같은 키로 다른 내용의 조정이 이미 처리됨
+                    """
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @ManagerRoles
+    @PostMapping("/adjustments")
+    public ErpResponse<StockSummaryResponse> adjustStock(
+            @Parameter(description = "제출 단위 고유 키 (최대 120자, 재시도는 같은 키와 같은 내용으로 보낸다)",
+                    example = "6a27d7b0-c424-4e3c-9ab4-5b773f6bd43e", required = true)
+            @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
+            @RequestBody @Valid StockAdjustmentRequest request,
+            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
+        validateIdempotencyKey(idempotencyKey);
+        return ErpResponse.created(
+                stockAdjustmentService.adjust(request, idempotencyKey, AuthenticatedUser.from(authentication)));
+    }
+
+    // 헤더에 제약 어노테이션을 달면 메서드 검증으로 처리되어 본문 검증 오류의 필드 목록까지 응답에서 빠진다.
+    // 본문은 다른 API처럼 필드 오류를 돌려주도록 헤더만 여기서 직접 검사한다.
+    private static void validateIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()
+                || idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw new CommonException(CommonErrorCode.INVALID_INPUT_VALUE);
+        }
+    }
+}

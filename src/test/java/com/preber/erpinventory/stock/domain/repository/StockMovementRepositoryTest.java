@@ -1,0 +1,341 @@
+package com.preber.erpinventory.stock.domain.repository;
+
+import static com.preber.erpinventory.stock.domain.fixture.StockFixture.stock;
+import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.adjustment;
+import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.fieldOutbound;
+import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.movement;
+import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.branch;
+import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.hq;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.preber.erpcommon.querydsl.autoconfigure.ErpQuerydslAutoConfiguration;
+import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpinventory.global.config.JpaAuditingConfig;
+import com.preber.erpinventory.global.jpa.ConstraintViolations;
+import com.preber.erpinventory.stock.domain.model.Stock;
+import com.preber.erpinventory.stock.domain.model.StockMovement;
+import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
+import com.preber.erpinventory.stock.domain.model.StockMovementType;
+import com.preber.erpinventory.stock.domain.model.StockReferenceType;
+import com.preber.erpinventory.warehouse.domain.model.Warehouse;
+import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
+import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
+import jakarta.persistence.EntityManager;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@EnablePostgresTestContainer
+@ImportAutoConfiguration(ErpQuerydslAutoConfiguration.class)
+@Import(JpaAuditingConfig.class)
+class StockMovementRepositoryTest {
+
+    private static final Instant DAY_1 = Instant.parse("2026-12-01T00:00:00Z");
+    private static final Instant DAY_2 = Instant.parse("2026-12-02T00:00:00Z");
+    private static final Instant DAY_3 = Instant.parse("2026-12-03T00:00:00Z");
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 50);
+
+    @Autowired
+    private StockMovementRepository stockMovementRepository;
+
+    @Autowired
+    private StockRepository stockRepository;
+
+    @Autowired
+    private WarehouseRepository warehouseRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    private Warehouse seoul;
+    private Warehouse gangnam;
+    private Stock seoulItem1;
+    private Stock seoulItem2;
+    private Stock gangnamItem1;
+
+    @BeforeEach
+    void setUp() {
+        seoul = warehouseRepository.save(hq(uniqueCode(), "서울 창고"));
+        gangnam = warehouseRepository.save(branch(uniqueCode(), "강남지점", seoul));
+        seoulItem1 = stockRepository.save(stock(seoul, 1L, "SKU-1"));
+        seoulItem2 = stockRepository.save(stock(seoul, 2L, "SKU-2"));
+        gangnamItem1 = stockRepository.save(stock(gangnam, 1L, "SKU-1"));
+    }
+
+    private static String uniqueCode() {
+        return "T-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private StockMovement save(StockMovement movement, Instant createdAt) {
+        StockMovement saved = stockMovementRepository.save(movement);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE stock_movements SET created_at = ?1 WHERE id = ?2")
+                .setParameter(1, Timestamp.from(createdAt))
+                .setParameter(2, saved.getId())
+                .executeUpdate();
+        return saved;
+    }
+
+    private StockMovement save(Stock stock, StockMovementType type, StockReferenceType referenceType, long delta,
+                               Instant createdAt) {
+        return save(movement(stock, type, referenceType, delta), createdAt);
+    }
+
+    private void flushAndClear() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    // 이 테스트가 만든 창고로 범위를 좁힌 조건. 공유 DB에 다른 테스트 데이터가 있어도 결과가 흔들리지 않게 한다.
+    private StockMovementSearchCondition condition(Long warehouseId, Set<StockMovementResponseType> types) {
+        return new StockMovementSearchCondition(null, List.of(1L, 2L), null, warehouseId, null, types, null, null);
+    }
+
+    private List<Long> searchIds(StockMovementSearchCondition condition) {
+        return stockMovementRepository.search(condition,
+                        new SortSpec<>(StockMovementSortField.CREATED_AT, Sort.Direction.ASC), Map.of(), FIRST_PAGE)
+                .getContent().stream()
+                .filter(movement -> List.of(seoul.getId(), gangnam.getId())
+                        .contains(movement.getStock().getWarehouse().getId()))
+                .map(StockMovement::getId)
+                .toList();
+    }
+
+    @Nested
+    @DisplayName("이동 유형 검색")
+    class MovementTypeFilter {
+
+        private StockMovement poInbound;
+        private StockMovement soOutbound;
+        private StockMovement fieldOut;
+        private StockMovement adjust;
+        private StockMovement transferIn;
+        private StockMovement transferOut;
+
+        @BeforeEach
+        void setUp() {
+            poInbound = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 10, DAY_1);
+            soOutbound = save(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, -3, DAY_1);
+            fieldOut = save(fieldOutbound(seoulItem1, -1, 38_500), DAY_1);
+            adjust = save(seoulItem1, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 5, DAY_1);
+            transferIn = save(seoulItem1, StockMovementType.TRANSFER, StockReferenceType.TRANSFER, 4, DAY_1);
+            transferOut = save(seoulItem1, StockMovementType.TRANSFER, StockReferenceType.TRANSFER, -4, DAY_1);
+            flushAndClear();
+        }
+
+        @Test
+        @DisplayName("INBOUND는 입고와 증가한 이동을 찾는다")
+        void inbound() {
+            assertThat(searchIds(condition(seoul.getId(), Set.of(StockMovementResponseType.INBOUND))))
+                    .containsExactlyInAnyOrder(poInbound.getId(), transferIn.getId());
+        }
+
+        @Test
+        @DisplayName("OUTBOUND는 일반 출고, 현장 출고, 감소한 이동을 함께 찾는다")
+        void outboundIncludesFieldOutbound() {
+            assertThat(searchIds(condition(seoul.getId(), Set.of(StockMovementResponseType.OUTBOUND))))
+                    .containsExactlyInAnyOrder(soOutbound.getId(), fieldOut.getId(), transferOut.getId());
+        }
+
+        @Test
+        @DisplayName("FIELD_OUTBOUND는 현장 출고만 찾는다")
+        void fieldOutboundOnly() {
+            assertThat(searchIds(condition(seoul.getId(), Set.of(StockMovementResponseType.FIELD_OUTBOUND))))
+                    .containsExactly(fieldOut.getId());
+        }
+
+        @Test
+        @DisplayName("여러 유형은 하나라도 맞으면 찾는다")
+        void combinesTypesWithOr() {
+            assertThat(searchIds(condition(seoul.getId(),
+                    Set.of(StockMovementResponseType.ADJUST, StockMovementResponseType.FIELD_OUTBOUND))))
+                    .containsExactlyInAnyOrder(adjust.getId(), fieldOut.getId());
+        }
+    }
+
+    @Test
+    @DisplayName("범위 창고, 창고 유형, 부품, 기록 기간 조건을 모두 만족하는 이력만 찾고 건수를 센다")
+    void filtersByScopeTypeItemAndPeriod() {
+        StockMovement seoulDay1 = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement seoulDay2 = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_2);
+        StockMovement gangnamDay2 = save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_2);
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_3);
+        flushAndClear();
+
+        StockMovementSearchCondition branchScope = new StockMovementSearchCondition(
+                gangnam.getId(), null, null, null, null, null, DAY_1, DAY_3);
+        StockMovementSearchCondition hqType = new StockMovementSearchCondition(
+                null, List.of(1L, 2L), null, null, WarehouseType.HQ, null, DAY_1, DAY_3);
+        StockMovementSearchCondition item2 = new StockMovementSearchCondition(
+                null, null, 2L, seoul.getId(), null, null, DAY_1, DAY_3);
+
+        assertThat(searchIds(branchScope)).containsExactly(gangnamDay2.getId());
+        assertThat(searchIds(hqType)).containsExactly(seoulDay1.getId(), seoulDay2.getId());
+        assertThat(searchIds(item2)).containsExactly(seoulDay2.getId());
+        assertThat(stockMovementRepository.countMatching(branchScope)).isEqualTo(1);
+        assertThat(stockMovementRepository.countMatching(
+                condition(seoul.getId(), null).withCreatedPeriod(DAY_1, DAY_3))).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("부품 ID 목록 조건은 그 부품들의 이력만 찾는다")
+    void filtersByItemIds() {
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement item2 = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        flushAndClear();
+
+        assertThat(searchIds(new StockMovementSearchCondition(null, List.of(2L), null, seoul.getId(), null, null,
+                null, null))).containsExactly(item2.getId());
+    }
+
+    static Stream<Arguments> sortCases() {
+        return Arrays.stream(StockMovementSortField.values())
+                .flatMap(field -> Stream.of(Arguments.of(field, Sort.Direction.ASC), Arguments.of(field, Sort.Direction.DESC)));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("sortCases")
+    @DisplayName("허용 필드와 방향으로 정렬하고 동률은 id로 정렬한다")
+    void sortsByField(StockMovementSortField field, Sort.Direction direction) {
+        Stock gangnamItem2 = stockRepository.save(stock(gangnam, 2L, "SKU-2"));
+        List<StockMovement> saved = new ArrayList<>();
+        saved.add(save(seoulItem1, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 5, DAY_2));
+        saved.add(save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 5, DAY_1));
+        saved.add(save(gangnamItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, -3, DAY_2));
+        saved.add(save(fieldOutbound(gangnamItem2, -1, 1_000), DAY_1));
+        saved.add(save(seoulItem1, StockMovementType.TRANSFER, StockReferenceType.TRANSFER, -5, DAY_2));
+        saved.add(save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 5, DAY_2));
+        flushAndClear();
+        // 부품명 순위: 2번 부품이 1번보다 앞선다
+        Map<Long, Integer> itemNameOrder = Map.of(2L, 0, 1L, 1);
+
+        Page<StockMovement> page = stockMovementRepository.search(
+                new StockMovementSearchCondition(null, List.of(1L, 2L), null, null, null, null, DAY_1, DAY_3),
+                new SortSpec<>(field, direction), itemNameOrder, FIRST_PAGE);
+        List<StockMovement> result = page.getContent().stream()
+                .filter(movement -> saved.stream().anyMatch(own -> own.getId().equals(movement.getId())))
+                .toList();
+
+        Comparator<StockMovement> key = switch (field) {
+            case CREATED_AT -> Comparator.comparing(StockMovement::getCreatedAt);
+            case ITEM_NAME -> Comparator.comparing(movement -> itemNameOrder.get(movement.getStock().getItemId()));
+            case WAREHOUSE_NAME -> Comparator.comparing(movement -> movement.getStock().getWarehouse().getName());
+            case MOVEMENT_TYPE -> Comparator.comparing(StockMovement::getResponseType);
+            case DELTA_QUANTITY -> Comparator.comparingLong(StockMovement::getDeltaQuantity);
+        };
+        Comparator<StockMovement> byId = Comparator.comparing(StockMovement::getId);
+        boolean descending = direction == Sort.Direction.DESC;
+        Comparator<StockMovement> expected = descending ? key.reversed() : key;
+        expected = expected.thenComparing(field == StockMovementSortField.CREATED_AT && descending ? byId.reversed() : byId);
+
+        assertThat(result).hasSize(saved.size());
+        assertThat(result)
+                .as("정렬 결과 이력 ID %s", result.stream().map(StockMovement::getId).toList())
+                .isSortedAccordingTo(expected);
+    }
+
+    @Test
+    @DisplayName("부품의 최근 이력을 기록 시각, ID 내림차순으로 limit건 찾고 범위 창고로 좁힌다")
+    void findRecentOfItem() {
+        StockMovement oldest = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement first = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_3);
+        StockMovement second = save(seoulItem1, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 1, DAY_3);
+        StockMovement branch = save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_2);
+        save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_3);
+        flushAndClear();
+
+        List<StockMovement> recent = stockMovementRepository.findRecentOfItem(1L, seoul.getId(), 2);
+        List<StockMovement> branchRecent = stockMovementRepository.findRecentOfItem(1L, gangnam.getId(), 5);
+
+        assertThat(recent).extracting(StockMovement::getId).containsExactly(second.getId(), first.getId());
+        assertThat(branchRecent).extracting(StockMovement::getId).containsExactly(branch.getId());
+        assertThat(oldest.getId()).isNotIn(recent.stream().map(StockMovement::getId).toList());
+    }
+
+    @Test
+    @DisplayName("최근 조정 일시는 ADJUST 이력의 최신 기록 시각이고 조정이 없으면 null이다")
+    void findLastAdjustedAt() {
+        save(seoulItem1, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 1, DAY_1);
+        save(seoulItem1, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 1, DAY_2);
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_3);
+        flushAndClear();
+
+        assertThat(stockMovementRepository.findLastAdjustedAt(seoulItem1.getId())).isEqualTo(DAY_2);
+        assertThat(stockMovementRepository.findLastAdjustedAt(seoulItem2.getId())).isNull();
+    }
+
+    @Test
+    @DisplayName("멱등 키로 이력을 재고, 창고와 함께 찾는다")
+    void findWithStockByIdempotencyKey() {
+        String key = "ADJ:" + UUID.randomUUID();
+        stockMovementRepository.save(adjustment(seoulItem1, 0, 5, "DAMAGE", null, 7L, key));
+        flushAndClear();
+
+        StockMovement found = stockMovementRepository.findWithStockByIdempotencyKey(key).orElseThrow();
+
+        assertThat(found.getStock().getWarehouse().getName()).isEqualTo("서울 창고");
+        assertThat(found.getNewQuantity()).isEqualTo(5);
+        assertThat(stockMovementRepository.findWithStockByIdempotencyKey("ADJ:none")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 멱등 키를 두 번 저장하면 UK_STOCK_MOVEMENTS_IDEMPOTENCY_KEY 위반이다")
+    void rejectsDuplicateIdempotencyKey() {
+        String key = "ADJ:" + UUID.randomUUID();
+        stockMovementRepository.saveAndFlush(adjustment(seoulItem1, 0, 5, "DAMAGE", null, 7L, key));
+
+        assertThatThrownBy(() -> stockMovementRepository.saveAndFlush(
+                adjustment(seoulItem1, 5, 5, "DAMAGE", null, 7L, key)))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class, exception -> assertThat(
+                        ConstraintViolations.isViolationOf(exception, "uk_stock_movements_idempotency_key")).isTrue());
+    }
+
+    @ParameterizedTest(name = "메모 {0}")
+    @NullSource
+    @ValueSource(strings = {"  ", "\t\n"})
+    @DisplayName("기타 사유 조정에 메모가 없거나 공백이면 CK_STOCK_MOVEMENTS_ADJUST_OTHER_MEMO 위반이다")
+    void rejectsOtherWithoutMemo(String memo) {
+        assertThatThrownBy(() -> stockMovementRepository.saveAndFlush(
+                adjustment(seoulItem1, 0, 5, "OTHER", memo, 7L, "ADJ:" + UUID.randomUUID())))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class, exception -> assertThat(
+                        ConstraintViolations.isViolationOf(exception, "ck_stock_movements_adjust_other_memo")).isTrue());
+    }
+
+    @Test
+    @DisplayName("조정 번호 시퀀스는 호출마다 증가한다")
+    void nextAdjustmentNumberSequence() {
+        long first = stockMovementRepository.nextAdjustmentNumberSequence();
+        long second = stockMovementRepository.nextAdjustmentNumberSequence();
+
+        assertThat(second).isGreaterThan(first);
+    }
+}

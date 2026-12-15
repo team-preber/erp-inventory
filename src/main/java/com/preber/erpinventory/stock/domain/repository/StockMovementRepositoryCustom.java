@@ -1,0 +1,21 @@
+package com.preber.erpinventory.stock.domain.repository;
+
+import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpinventory.stock.domain.model.StockMovement;
+import java.util.List;
+import java.util.Map;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+public interface StockMovementRepositoryCustom {
+
+    // pageable의 정렬은 쓰지 않고 sort로 정렬한다. 재고와 창고를 함께 가져온다.
+    // 부품명 정렬은 DB에 부품명이 없으므로 itemNameOrder(부품 ID별 부품명 순위)로 정렬한다.
+    Page<StockMovement> search(StockMovementSearchCondition condition, SortSpec<StockMovementSortField> sort,
+                               Map<Long, Integer> itemNameOrder, Pageable pageable);
+
+    long countMatching(StockMovementSearchCondition condition);
+
+    // 부품의 최근 이력을 기록 시각, ID 내림차순으로 limit건 가져온다. 비활성 창고의 이력도 포함한다.
+    List<StockMovement> findRecentOfItem(Long itemId, Long scopeWarehouseId, int limit);
+}

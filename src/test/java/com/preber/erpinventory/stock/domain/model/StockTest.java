@@ -1,0 +1,95 @@
+package com.preber.erpinventory.stock.domain.model;
+
+import static com.preber.erpinventory.stock.domain.fixture.StockFixture.stockWithId;
+import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.hqWithId;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+import com.preber.erpinventory.stock.exception.StockErrorCode;
+import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.warehouse.domain.model.Warehouse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class StockTest {
+
+    private final Warehouse warehouse = hqWithId(1L, "WH-HQ-001", "서울 창고");
+
+    private static void assertErrorCode(Throwable thrown, StockErrorCode errorCode) {
+        assertThat(thrown).isInstanceOfSatisfying(StockException.class,
+                exception -> assertThat(exception.getErrorCode()).isEqualTo(errorCode));
+    }
+
+    @Nested
+    @DisplayName("재고 조정")
+    class AdjustTo {
+
+        @Test
+        @DisplayName("조정 후 수량으로 현재고를 바꾸고 예약 재고는 유지한다")
+        void changesCurrentQuantity() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 30, 0);
+
+            stock.adjustTo(30);
+
+            assertThat(stock.getCurrentQuantity()).isEqualTo(30);
+            assertThat(stock.getReservedQuantity()).isEqualTo(30);
+        }
+
+        @Test
+        @DisplayName("결과가 음수면 STOCK_QUANTITY_OUT_OF_RANGE이고 현재고를 바꾸지 않는다")
+        void rejectsNegative() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 5, 0, 0);
+
+            Throwable thrown = catchThrowable(() -> stock.adjustTo(-1));
+
+            assertErrorCode(thrown, StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(5);
+        }
+
+        @Test
+        @DisplayName("결과가 예약 재고보다 적으면 STOCK_BELOW_RESERVED다")
+        void rejectsBelowReserved() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 30, 0);
+
+            Throwable thrown = catchThrowable(() -> stock.adjustTo(29));
+
+            assertErrorCode(thrown, StockErrorCode.STOCK_BELOW_RESERVED);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(100);
+        }
+
+        @Test
+        @DisplayName("현재고와 같은 수량이면 STOCK_ADJUSTMENT_NO_CHANGE다")
+        void rejectsNoChange() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 0, 0);
+
+            Throwable thrown = catchThrowable(() -> stock.adjustTo(100));
+
+            assertErrorCode(thrown, StockErrorCode.STOCK_ADJUSTMENT_NO_CHANGE);
+        }
+    }
+
+    @Nested
+    @DisplayName("버전 검증")
+    class ValidateVersion {
+
+        @Test
+        @DisplayName("요청 버전이 현재 버전과 같으면 통과한다")
+        void passesSameVersion() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 0, 3);
+
+            Throwable thrown = catchThrowable(() -> stock.validateVersion(3L));
+
+            assertThat(thrown).isNull();
+        }
+
+        @Test
+        @DisplayName("요청 버전이 다르거나 없으면 STOCK_VERSION_CONFLICT다")
+        void rejectsDifferentVersion() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 0, 3);
+
+            assertErrorCode(catchThrowable(() -> stock.validateVersion(2L)), StockErrorCode.STOCK_VERSION_CONFLICT);
+            assertErrorCode(catchThrowable(() -> stock.validateVersion(null)), StockErrorCode.STOCK_VERSION_CONFLICT);
+        }
+    }
+}
