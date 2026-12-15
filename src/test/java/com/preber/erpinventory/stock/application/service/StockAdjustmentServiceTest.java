@@ -5,7 +5,10 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -37,6 +40,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +51,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * 재고 조정의 트랜잭션, 멱등 재시도, 버전 충돌을 실제 DB로 검증한다.
@@ -67,7 +72,7 @@ class StockAdjustmentServiceTest {
     @Autowired
     private StockRepository stockRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private StockMovementRepository stockMovementRepository;
 
     @Autowired
@@ -414,6 +419,35 @@ class StockAdjustmentServiceTest {
             assertThat(failures).isEmpty();
             assertThat(currentStock().getCurrentQuantity()).isEqualTo(15);
             assertThat(movementCount()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("원장 확인 직후 같은 키의 요청이 커밋해 버전이 바뀌어도 성공하고 한 번만 조정한다")
+        void sameIdempotencyKeyCommittedAfterLedgerCheck() throws Exception {
+            adjust(increase(10, null));
+            Long version = currentStock().getVersion();
+            String key = UUID.randomUUID().toString();
+            AtomicBoolean interleaved = new AtomicBoolean();
+            doAnswer(invocation -> {
+                // 리포지토리 스파이는 실제 빈에 위임하는 기본 응답으로 원래 조회를 한다.
+                Object found = mockingDetails(stockMovementRepository).getMockCreationSettings()
+                        .getDefaultAnswer().answer(invocation);
+                if (interleaved.compareAndSet(false, true)) {
+                    ExecutorService other = Executors.newSingleThreadExecutor();
+                    try {
+                        other.submit(() -> stockAdjustmentService.adjust(increase(5, version), key, ADMIN)).get(10, SECONDS);
+                    } finally {
+                        other.shutdownNow();
+                    }
+                }
+                return found;
+            }).when(stockMovementRepository).findWithStockByIdempotencyKey(eq("ADJ:" + key));
+
+            StockSummaryResponse response = stockAdjustmentService.adjust(increase(5, version), key, ADMIN);
+
+            assertThat(response.currentQuantity()).isEqualTo(15);
+            assertThat(movementCount()).isEqualTo(2);
+            assertThat(interleaved).isTrue();
         }
     }
 }

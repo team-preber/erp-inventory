@@ -68,6 +68,15 @@ public class StockAdjustmentService {
             throw exception;
         } catch (OptimisticLockingFailureException exception) {
             return replayAfterRace(request, ledgerKey, user.userId(), item, StockAdjustmentService::versionConflict);
+        } catch (StockException exception) { // 원장 조회 직후 같은 키의 요청이 먼저 커밋하면, 저장 전 재고 버전 검사에서 충돌 가능
+            // 버전 충돌 외의 업무 오류는 원장 재확인 없이 그대로 전달한다.
+            if (exception.getErrorCode() != StockErrorCode.STOCK_VERSION_CONFLICT) {
+                throw exception;
+            }
+
+            // 롤백 후 새 트랜잭션에서 같은 키의 원장을 다시 확인한다.
+            // 이미 처리한 요청이면 최신 재고를 반환하고, 원장이 없으면 원래 충돌을 전달한다.
+            return replayAfterRace(request, ledgerKey, user.userId(), item, () -> exception);
         }
     }
 
