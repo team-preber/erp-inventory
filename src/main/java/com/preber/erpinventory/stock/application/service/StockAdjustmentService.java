@@ -92,9 +92,10 @@ public class StockAdjustmentService {
     // 기존 원장 확인을 버전, 현재고 검사보다 먼저 한다. 재시도는 그 사이 재고가 바뀌어도 같은 결과로 인정해야 하기 때문이다.
     private StockSummaryResponse adjustInTransaction(StockAdjustmentRequest request, String ledgerKey,
                                                      Long actorUserId, ItemResponse item) {
-        StockMovement existing = stockMovementRepository.findWithStockByIdempotencyKey(ledgerKey).orElse(null);
-        if (existing != null) {
-            return replay(existing, request, actorUserId, item);
+        StockMovement existingMovement = stockMovementRepository.findWithStockByIdempotencyKey(ledgerKey).orElse(null);
+
+        if (existingMovement != null) {
+            return replay(existingMovement, request, actorUserId, item);
         }
         if (!item.active()) {
             throw new StockException(StockErrorCode.STOCK_ITEM_INACTIVE);
@@ -150,23 +151,23 @@ public class StockAdjustmentService {
     private StockSummaryResponse replayAfterRace(StockAdjustmentRequest request, String ledgerKey, Long actorUserId,
                                                  ItemResponse item, Supplier<RuntimeException> failure) {
         return transactionTemplate.execute(status -> stockMovementRepository.findWithStockByIdempotencyKey(ledgerKey)
-                .map(existing -> replay(existing, request, actorUserId, item))
+                .map(movement -> replay(movement, request, actorUserId, item))
                 .orElseThrow(failure));
     }
 
     // 처리자, 창고, 부품, 사유, 메모와 함께, 요청을 기존 원장의 변경 전 수량에 적용한 결과가 같아야 같은 요청이다.
     // 조정 방식과 버전은 원장에 남기지 않으므로 같은 효과의 다른 방식까지 구분하지는 않는다.
-    private StockSummaryResponse replay(StockMovement existing, StockAdjustmentRequest request, Long actorUserId,
+    private StockSummaryResponse replay(StockMovement movement, StockAdjustmentRequest request, Long actorUserId,
                                         ItemResponse item) {
-        Stock stock = existing.getStock();
+        Stock stock = movement.getStock();
 
-        boolean sameRequest = existing.getMovementType() == StockMovementType.ADJUST
-                && Objects.equals(existing.getActorUserId(), actorUserId)
+        boolean sameRequest = movement.getMovementType() == StockMovementType.ADJUST
+                && Objects.equals(movement.getActorUserId(), actorUserId)
                 && stock.getWarehouse().getId().equals(request.warehouseId())
                 && stock.getItemId().equals(request.itemId())
-                && existing.getReason().equals(request.reason().name())
-                && Objects.equals(existing.getMemo(), request.memo())
-                && existing.getNewQuantity() == requestedQuantityOf(existing, request);
+                && movement.getReason().equals(request.reason().name())
+                && Objects.equals(movement.getMemo(), request.memo())
+                && movement.getNewQuantity() == requestedQuantityOf(movement, request);
 
         if (!sameRequest) {
             throw new StockException(StockErrorCode.IDEMPOTENCY_KEY_REUSED);
@@ -176,9 +177,9 @@ public class StockAdjustmentService {
     }
 
     // 범위를 벗어나는 결과는 기존 원장과 같을 수 없으므로 다른 요청으로 본다.
-    private static long requestedQuantityOf(StockMovement existing, StockAdjustmentRequest request) {
+    private static long requestedQuantityOf(StockMovement movement, StockAdjustmentRequest request) {
         try {
-            return request.adjustmentType().apply(existing.getPreviousQuantity(), request.quantity());
+            return request.adjustmentType().apply(movement.getPreviousQuantity(), request.quantity());
         } catch (StockException exception) {
             throw new StockException(StockErrorCode.IDEMPOTENCY_KEY_REUSED);
         }
