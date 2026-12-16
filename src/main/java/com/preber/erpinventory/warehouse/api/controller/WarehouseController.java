@@ -3,6 +3,7 @@ package com.preber.erpinventory.warehouse.api.controller;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AllRoles;
+import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.ManagerRoles;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
@@ -16,11 +17,10 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -38,10 +38,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/warehouses")
 @RequiredArgsConstructor
 public class WarehouseController {
-
-    // 지점 사용자의 소속 창고 ID(users.warehouse_id)를 담는 JWT claim. 본사 역할에는 없다.
-    private static final String WAREHOUSE_ID_CLAIM = "warehouseId";
-    private static final Set<String> BRANCH_ROLE_AUTHORITIES = Set.of("ROLE_BRANCH_MANAGER", "ROLE_BRANCH_STAFF");
 
     private final WarehouseService warehouseService;
 
@@ -85,10 +81,9 @@ public class WarehouseController {
     )
     @AllRoles
     @GetMapping("/me")
-    public ErpResponse<WarehouseSummaryResponse> getMyWarehouse(
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(warehouseService.getMyWarehouse(
-                isBranchUser(authentication), warehouseIdOf(authentication)));
+    public ErpResponse<WarehouseSummaryResponse> getMyWarehouse(@AuthenticationPrincipal Jwt jwt) {
+        AuthenticatedUser user = AuthenticatedUser.from(jwt);
+        return ErpResponse.ok(warehouseService.getMyWarehouse(user.branchUser(), user.warehouseId()));
     }
 
     @Operation(
@@ -221,24 +216,5 @@ public class WarehouseController {
             @PathVariable Long warehouseId,
             @RequestBody @Valid WarehouseStatusUpdateRequest request) {
         return ErpResponse.ok(warehouseService.changeWarehouseStatus(warehouseId, request));
-    }
-
-    // claim이 없거나 숫자로 읽을 수 없으면 null. 서비스가 소속 창고 없음(404)으로 처리한다.
-    private static Long warehouseIdOf(JwtAuthenticationToken authentication) {
-        String warehouseId = authentication.getToken().getClaimAsString(WAREHOUSE_ID_CLAIM);
-        if (warehouseId == null) {
-            return null;
-        }
-        try {
-            return Long.valueOf(warehouseId);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private static boolean isBranchUser(JwtAuthenticationToken authentication) {
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(BRANCH_ROLE_AUTHORITIES::contains);
     }
 }

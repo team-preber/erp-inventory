@@ -16,7 +16,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -67,8 +68,8 @@ public class StockMovementController {
     @GetMapping
     public ErpResponse<PageResponse<StockMovementSummaryResponse>> getMovements(
             @ParameterObject @Valid @ModelAttribute StockMovementSearchRequest request,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockMovementService.getMovements(request, AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockMovementService.getMovements(request, AuthenticatedUser.from(jwt)));
     }
 
     @Operation(
@@ -99,7 +100,7 @@ public class StockMovementController {
     public ErpResponse<StockMovementResponse> getMovement(
             @Parameter(description = "재고 이력 ID", example = "502")
             @PathVariable @Positive Long movementId,
-            @Parameter(hidden = true) JwtAuthenticationToken authentication) {
-        return ErpResponse.ok(stockMovementService.getMovement(movementId, AuthenticatedUser.from(authentication)));
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockMovementService.getMovement(movementId, AuthenticatedUser.from(jwt)));
     }
 }
