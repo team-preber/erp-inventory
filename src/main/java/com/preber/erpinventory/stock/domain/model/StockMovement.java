@@ -48,6 +48,9 @@ public class StockMovement extends BaseCreatedTimeEntity {
     @Column(name = "reference_type", nullable = false, length = 30)
     private StockReferenceType referenceType;
 
+    @Column(name = "reference_id")
+    private Long referenceId;
+
     @Column(name = "reference_number", length = 50)
     private String referenceNumber;
 
@@ -70,13 +73,13 @@ public class StockMovement extends BaseCreatedTimeEntity {
     @Column(name = "actor_user_id", nullable = false)
     private Long actorUserId;
 
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 150)
+    @Column(name = "idempotency_key", unique = true, length = 150)
     private String idempotencyKey;
 
     @Builder
     private StockMovement(Stock stock, StockMovementType movementType, long deltaQuantity,
                           long previousQuantity, StockReferenceType referenceType,
-                          String referenceNumber, Integer referenceLineNumber, String reason, String memo,
+                          Long referenceId, String referenceNumber, Integer referenceLineNumber, String reason, String memo,
                           StockInputMethod inputMethod, Long unitPrice,
                           Long actorUserId, String idempotencyKey) {
         this.stock = stock;
@@ -85,6 +88,7 @@ public class StockMovement extends BaseCreatedTimeEntity {
         this.previousQuantity = previousQuantity;
         this.newQuantity = previousQuantity + deltaQuantity;
         this.referenceType = referenceType;
+        this.referenceId = referenceId;
         this.referenceNumber = referenceNumber;
         this.referenceLineNumber = referenceLineNumber;
         this.reason = reason;

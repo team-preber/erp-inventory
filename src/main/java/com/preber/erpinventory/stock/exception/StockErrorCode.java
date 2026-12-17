@@ -21,6 +21,10 @@ public enum StockErrorCode implements ErrorCode {
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 조정이 이미 처리되었습니다."),
     ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
+    // PurchaseReceipt
+    PURCHASE_RECEIPT_LINE_DUPLICATED(HttpStatus.BAD_REQUEST, "PURCHASE_RECEIPT_LINE_DUPLICATED", "입고 라인 번호나 부품이 중복되었습니다."),
+    PURCHASE_RECEIPT_MISMATCH(HttpStatus.CONFLICT, "PURCHASE_RECEIPT_MISMATCH", "이미 입고 반영된 구매 주문과 요청 내용이 다릅니다."),
+
     // StockMovement
     WAREHOUSE_TYPE_FILTER_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "WAREHOUSE_TYPE_FILTER_NOT_ALLOWED", "지점 사용자는 창고 유형으로 검색할 수 없습니다."),
     STOCK_MOVEMENT_PERIOD_INCOMPLETE(HttpStatus.BAD_REQUEST, "STOCK_MOVEMENT_PERIOD_INCOMPLETE", "시작일과 종료일은 함께 지정해야 합니다."),
