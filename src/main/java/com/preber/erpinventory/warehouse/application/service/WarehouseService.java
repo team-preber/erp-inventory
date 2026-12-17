@@ -3,6 +3,7 @@ package com.preber.erpinventory.warehouse.application.service;
 import com.preber.erpcommon.web.request.PageRequestFactory;
 import com.preber.erpcommon.web.request.SortParser;
 import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
@@ -18,7 +19,6 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseSortField;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
 import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementClient;
-import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.ProcurementResponse;
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
 import feign.FeignException;
 import java.util.List;
@@ -196,16 +196,16 @@ public class WarehouseService {
     // Procurement에 진행 중 구매 주문이 있는지 묻는다. 조회만 하므로 실패해도 되돌릴 원격 작업이 없다.
     // 응답을 받지 못하면 주문이 없다고 가정하지 않고 비활성화를 막는다.
     private boolean hasInProgressPurchaseOrders(Long warehouseId) {
-        ProcurementResponse<PurchaseOrderInProgressResponse> response;
+        ErpResponse<PurchaseOrderInProgressResponse> response;
         try {
             response = procurementClient.getInProgress(warehouseId);
         } catch (FeignException exception) {
             log.warn("진행 중 구매 주문 조회에 실패했습니다. warehouseId={}", warehouseId, exception);
             throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
         }
-        if (response == null || response.data() == null || response.data().inProgress() == null) {
+        if (response == null || response.getData() == null || response.getData().inProgress() == null) {
             throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
         }
-        return response.data().inProgress();
+        return response.getData().inProgress();
     }
 }

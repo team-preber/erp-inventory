@@ -1,11 +1,11 @@
 package com.preber.erpinventory.stock.application.item;
 
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.item.ItemClient;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemServiceResponse;
 import feign.FeignException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,16 +52,16 @@ public class StockItemReader {
     }
 
     private List<ItemResponse> requestItems(List<Long> itemIds) {
-        ItemServiceResponse<List<ItemResponse>> response;
+        ErpResponse<List<ItemResponse>> response;
         try {
             response = itemClient.getItems(new ItemBatchRequest(itemIds));
         } catch (FeignException exception) {
             log.warn("부품 일괄 조회에 실패했습니다. itemIds={}", itemIds, exception);
             throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
-        if (response == null || response.data() == null) {
+        if (response == null || response.getData() == null) {
             throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
-        return response.data();
+        return response.getData();
     }
 }

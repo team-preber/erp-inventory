@@ -8,12 +8,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.item.ItemClient;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemServiceResponse;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
@@ -43,8 +43,8 @@ class StockItemReaderTest {
         return new ItemResponse(id, "SKU-" + id, "부품" + id, List.of("엔진"), null, "EA", 10, true);
     }
 
-    private static ItemServiceResponse<List<ItemResponse>> found(List<Long> ids) {
-        return new ItemServiceResponse<>(200, ids.stream().map(StockItemReaderTest::item).toList());
+    private static ErpResponse<List<ItemResponse>> found(List<Long> ids) {
+        return ErpResponse.ok(ids.stream().map(StockItemReaderTest::item).toList());
     }
 
     private static FeignException serverError() {
@@ -81,7 +81,7 @@ class StockItemReaderTest {
     @DisplayName("단건 조회에서 응답에 부품이 없으면 STOCK_ITEM_NOT_FOUND다")
     void rejectsMissingItem() {
         given(itemClient.getItems(new ItemBatchRequest(List.of(9L))))
-                .willReturn(new ItemServiceResponse<>(200, List.of()));
+                .willReturn(ErpResponse.ok(List.of()));
 
         Throwable thrown = catchThrowable(() -> stockItemReader.readItem(9L));
 
@@ -103,7 +103,7 @@ class StockItemReaderTest {
     @Test
     @DisplayName("응답 본문에 부품 목록이 없으면 부품이 없다고 가정하지 않고 ITEM_SERVICE_UNAVAILABLE이다")
     void rejectsEmptyBody() {
-        given(itemClient.getItems(any())).willReturn(new ItemServiceResponse<>(200, null));
+        given(itemClient.getItems(any())).willReturn(ErpResponse.ok(null));
 
         Throwable thrown = catchThrowable(() -> stockItemReader.readItems(List.of(1L)));
 
