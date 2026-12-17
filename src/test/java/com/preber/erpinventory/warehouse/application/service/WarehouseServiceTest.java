@@ -19,6 +19,7 @@ import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseStatusUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
+import com.preber.erpinventory.warehouse.api.dto.response.WarehouseInternalResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
 import com.preber.erpinventory.warehouse.domain.model.Warehouse;
@@ -158,6 +159,32 @@ class WarehouseServiceTest {
             given(warehouseRepository.findById(99L)).willReturn(Optional.empty());
 
             assertErrorCode(catchThrowable(() -> warehouseService.getWarehouse(99L)),
+                    WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    @DisplayName("내부용 창고 단건 조회")
+    class GetWarehouseForInternal {
+
+        @Test
+        @DisplayName("비활성 지점 창고도 id, 코드, 이름, 유형, 활성 여부로 매핑한다")
+        void mapsInactiveBranchWarehouse() {
+            gangnam.changeActive(false);
+            given(warehouseRepository.findById(10L)).willReturn(Optional.of(gangnam));
+
+            WarehouseInternalResponse result = warehouseService.getWarehouseForInternal(10L);
+
+            assertThat(result).isEqualTo(
+                    new WarehouseInternalResponse(10L, "WH-BR-001", "강남지점", WarehouseType.BRANCH, false));
+        }
+
+        @Test
+        @DisplayName("창고가 없으면 WAREHOUSE_NOT_FOUND")
+        void throwsWhenNotFound() {
+            given(warehouseRepository.findById(99L)).willReturn(Optional.empty());
+
+            assertErrorCode(catchThrowable(() -> warehouseService.getWarehouseForInternal(99L)),
                     WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
         }
     }

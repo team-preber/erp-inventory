@@ -9,6 +9,7 @@ import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseStatusUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
+import com.preber.erpinventory.warehouse.api.dto.response.WarehouseInternalResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
 import com.preber.erpinventory.warehouse.domain.model.Warehouse;
@@ -58,6 +59,11 @@ public class WarehouseService {
             return WarehouseResponse.of(warehouse, null);
         }
         return WarehouseResponse.of(warehouse, warehouseRepository.countBySupplyWarehouse_Id(warehouseId));
+    }
+
+    // 서비스 간 조회용. 비활성 창고와 유형에 관계없이 반환한다.
+    public WarehouseInternalResponse getWarehouseForInternal(Long warehouseId) {
+        return WarehouseInternalResponse.from(findWarehouse(warehouseId));
     }
 
     // 지점 역할이면 인증 정보의 창고 ID에 해당하는 BRANCH 창고를 비활성이어도 반환한다.
