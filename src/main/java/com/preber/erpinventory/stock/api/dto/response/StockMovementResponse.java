@@ -37,7 +37,7 @@ public record StockMovementResponse(
         @Schema(description = "원천 유형 (PURCHASE_ORDER, SALES_ORDER, FIELD_OUTBOUND, MANUAL_ADJUSTMENT, TRANSFER)", example = "FIELD_OUTBOUND")
         StockReferenceType referenceType,
 
-        @Schema(description = "PO, SO 원천 주문 ID. 원천 주문 조회 연동 전까지 항상 null", example = "15", nullable = true)
+        @Schema(description = "PO, SO 원천 주문 ID. 다른 원천이면 null", example = "15", nullable = true)
         Long referenceId,
 
         @Schema(description = "원천 번호 (PO/SO 주문번호, WO 작업번호, ADJ 조정 번호). 없으면 null", example = "WO-1207-0103", nullable = true)
@@ -86,7 +86,7 @@ public record StockMovementResponse(
                 movement.getResponseType(),
                 movement.getDeltaQuantity(),
                 movement.getReferenceType(),
-                null,
+                movement.getReferenceId(),
                 movement.getReferenceNumber(),
                 movement.getReason(),
                 movement.getMemo(),

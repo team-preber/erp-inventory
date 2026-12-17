@@ -79,7 +79,7 @@ public class StockMovementController {
                     - 본사 역할은 전사, 지점 역할은 소속 지점 창고의 이력만 조회한다
                     - 단가가 없거나 BRANCH_STAFF인 경우 unitPrice, totalAmount 키를 생략한다
                     - 금액 외에 유형에 해당하지 않는 필드는 null로 반환한다
-                    - referenceId, actorEmployeeNumber, actorName은 원천 주문, 사용자 조회 연동 전까지 null이다
+                    - actorEmployeeNumber, actorName은 사용자 조회 연동 전까지 null이다
                     """
     )
     @ApiResponse(responseCode = "200", description = "조회 성공")

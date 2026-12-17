@@ -4,6 +4,7 @@ import static com.preber.erpinventory.stock.domain.fixture.StockFixture.stock;
 import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.adjustment;
 import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.fieldOutbound;
 import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.movement;
+import static com.preber.erpinventory.stock.domain.fixture.StockMovementFixture.orderLine;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.branch;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.hq;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -494,6 +495,42 @@ class StockMovementRepositoryTest {
                         ConstraintViolations.isViolationOf(exception, "uk_stock_movements_idempotency_key")).isTrue());
     }
 
+    @Test
+    @DisplayName("멱등 키 없이 원천 주문 ID를 저장하고 다시 읽는다")
+    void savesReferenceIdWithoutIdempotencyKey() {
+        StockMovement saved = stockMovementRepository.saveAndFlush(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 15L, 1, 5));
+        flushAndClear();
+
+        StockMovement found = stockMovementRepository.findById(saved.getId()).orElseThrow();
+
+        assertThat(found.getReferenceId()).isEqualTo(15L);
+        assertThat(found.getIdempotencyKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("같은 원천 주문 라인에 같은 유형의 이력을 또 저장하면 UK_STOCK_MOVEMENTS_REFERENCE_LINE 위반이다")
+    void rejectsSecondMovementOfSameReferenceLine() {
+        stockMovementRepository.saveAndFlush(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 15L, 1, 5));
+
+        assertThatThrownBy(() -> stockMovementRepository.saveAndFlush(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 15L, 1, 5)))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class, exception -> assertThat(
+                        ConstraintViolations.isViolationOf(exception, "uk_stock_movements_reference_line")).isTrue());
+    }
+
+    @Test
+    @DisplayName("원천 주문 ID가 없으면 같은 조합의 이력도 여러 건 저장된다")
+    void allowsSameLineWithoutReferenceId() {
+        stockMovementRepository.saveAndFlush(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, null, 1, 5));
+        stockMovementRepository.saveAndFlush(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, null, 1, 5));
+
+        assertThat(stockMovementRepository.count()).isGreaterThanOrEqualTo(2);
+    }
+
     @ParameterizedTest(name = "메모 {0}")
     @NullSource
     @ValueSource(strings = {"  ", "\t\n"})
@@ -512,5 +549,33 @@ class StockMovementRepositoryTest {
         long second = stockMovementRepository.nextAdjustmentNumberSequence();
 
         assertThat(second).isGreaterThan(first);
+    }
+
+    @Test
+    @DisplayName("구매 주문 입고 원장은 그 주문의 INBOUND 이력만 라인 번호 순으로 재고, 창고와 함께 찾는다")
+    void findPurchaseReceiptMovements() {
+        long orderId = 700_000L + System.nanoTime() % 100_000;
+        StockMovement line2 = stockMovementRepository.save(
+                orderLine(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, orderId, 2, 5));
+        StockMovement line1 = stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, orderId, 1, 3));
+        stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, orderId + 1, 1, 3));
+        stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.PURCHASE_ORDER, orderId, 1, -3));
+        stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, orderId, 1, 3));
+        flushAndClear();
+
+        List<StockMovement> found = stockMovementRepository.findPurchaseReceiptMovements(orderId);
+
+        assertThat(found).extracting(StockMovement::getId).containsExactly(line1.getId(), line2.getId());
+        assertThat(found.getFirst().getStock().getWarehouse().getName()).isEqualTo("서울 창고");
+    }
+
+    @Test
+    @DisplayName("구매 주문 입고 잠금은 트랜잭션 잠금을 잡고 1을 반환한다")
+    void lockPurchaseReceipt() {
+        assertThat(stockMovementRepository.lockPurchaseReceipt(15L)).isEqualTo(1);
     }
 }

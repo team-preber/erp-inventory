@@ -34,6 +34,23 @@ public final class StockMovementFixture {
                 .build();
     }
 
+    /** PO, SO 원천 주문 라인에 연결된 이력. 멱등 키 없이 원천 주문 ID로 중복을 막는다. */
+    public static StockMovement orderLine(Stock stock, StockMovementType movementType, StockReferenceType referenceType,
+                                          Long referenceId, int lineNumber, long deltaQuantity) {
+        return StockMovement.builder()
+                .stock(stock)
+                .movementType(movementType)
+                .deltaQuantity(deltaQuantity)
+                .previousQuantity(stock.getCurrentQuantity())
+                .referenceType(referenceType)
+                .referenceId(referenceId)
+                .referenceNumber("PO-2026-0001")
+                .referenceLineNumber(lineNumber)
+                .reason("테스트")
+                .actorUserId(1L)
+                .build();
+    }
+
     public static StockMovement adjustment(Stock stock, long previousQuantity, long deltaQuantity, String reason,
                                            String memo, Long actorUserId, String idempotencyKey) {
         return StockMovement.builder()

@@ -50,7 +50,7 @@ public class Stock extends BaseTimeEntity {
     private long currentQuantity;
 
     @Column(name = "reserved_quantity", nullable = false)
-    private long reservedQuantity; // TODO 박현제 (26.12.14) : 요구사항에서 shipped 상태가 사라지면서 남기는 게 의미 있을지 MVP 이후 논의 필요
+    private long reservedQuantity;
 
     @Version
     @Column(nullable = false)
@@ -77,6 +77,18 @@ public class Stock extends BaseTimeEntity {
             throw new StockException(StockErrorCode.STOCK_ADJUSTMENT_NO_CHANGE);
         }
         this.currentQuantity = newQuantity;
+    }
+
+    // 입고 수량만큼 현재고를 늘린다. 수량은 1 이상이어야 하고 결과가 long 범위를 넘으면 안 된다.
+    public void increase(long quantity) {
+        if (quantity <= 0) {
+            throw new StockException(StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+        }
+        try {
+            this.currentQuantity = Math.addExact(currentQuantity, quantity);
+        } catch (ArithmeticException exception) {
+            throw new StockException(StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+        }
     }
 
     // 조정 요청이 읽은 버전과 지금 버전이 같아야 한다. 새 재고 행을 만들 요청은 버전이 없어야 한다(null).

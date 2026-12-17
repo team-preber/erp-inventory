@@ -187,6 +187,20 @@ class StockRepositoryTest {
                         assertThat(ConstraintViolations.isViolationOf(exception, "uk_stocks_warehouse_item")).isTrue());
     }
 
+    @Test
+    @DisplayName("잠금 조회는 지정한 창고의 요청한 부품 재고만 부품 ID 오름차순으로 찾는다")
+    void findAllForUpdateOrdersByItemId() {
+        Stock second = save(seoul, 302L, 5);
+        Stock first = save(seoul, 301L, 3);
+        save(seoul, 303L, 7);
+        save(gangnam, 301L, 9);
+        flushAndClear();
+
+        List<Stock> stocks = stockRepository.findAllForUpdate(seoul.getId(), List.of(302L, 301L, 304L));
+
+        assertThat(stocks).extracting(Stock::getId).containsExactly(first.getId(), second.getId());
+    }
+
     @Nested
     @DisplayName("창고와 부품 ID 목록으로 재고 행 조회")
     class FindAllByWarehouseAndItemIds {

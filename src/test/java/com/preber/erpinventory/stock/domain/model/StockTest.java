@@ -70,6 +70,42 @@ class StockTest {
     }
 
     @Nested
+    @DisplayName("입고 증가")
+    class Increase {
+
+        @Test
+        @DisplayName("수량만큼 현재고를 늘린다")
+        void addsQuantity() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 12, 0, 0);
+
+            stock.increase(200);
+
+            assertThat(stock.getCurrentQuantity()).isEqualTo(212);
+        }
+
+        @Test
+        @DisplayName("0 이하 수량이면 STOCK_QUANTITY_OUT_OF_RANGE이고 현재고를 바꾸지 않는다")
+        void rejectsNonPositive() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 12, 0, 0);
+
+            assertErrorCode(catchThrowable(() -> stock.increase(0)), StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertErrorCode(catchThrowable(() -> stock.increase(-1)), StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(12);
+        }
+
+        @Test
+        @DisplayName("결과가 Long.MAX_VALUE를 넘으면 STOCK_QUANTITY_OUT_OF_RANGE이고 현재고를 바꾸지 않는다")
+        void rejectsOverflow() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", Long.MAX_VALUE - 1, 0, 0);
+
+            Throwable thrown = catchThrowable(() -> stock.increase(2));
+
+            assertErrorCode(thrown, StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(Long.MAX_VALUE - 1);
+        }
+    }
+
+    @Nested
     @DisplayName("버전 검증")
     class ValidateVersion {
 
