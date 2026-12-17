@@ -11,6 +11,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
@@ -32,11 +33,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -148,6 +151,23 @@ public class StockService {
         return stockRepository.findByWarehouse_IdAndItemId(request.warehouseId(), request.itemId())
                 .map(CurrentStockResponse::from)
                 .orElseGet(CurrentStockResponse::noStock);
+    }
+
+    // 내부 호출용이라 권한 범위를 보지 않는다. 창고 유형과 활성 여부도 보지 않고 존재만 확인한다.
+    // 중복 ID는 처음 나온 순서로 한 번만 답한다.
+    // 재고 행이 없는 부품은 0으로 답하며 행을 만들지 않는다.
+    public List<StockQuantityInternalResponse> getStockQuantities(Long warehouseId, List<Long> itemIds) {
+        if (!warehouseRepository.existsById(warehouseId)) {
+            throw new WarehouseException(WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+        LinkedHashSet<Long> distinctItemIds = new LinkedHashSet<>(itemIds);
+        Map<Long, Long> quantities = stockRepository.findAllByWarehouse_IdAndItemIdIn(warehouseId, distinctItemIds)
+                .stream()
+                .collect(Collectors.toMap(Stock::getItemId, Stock::getCurrentQuantity));
+
+        return distinctItemIds.stream()
+                .map(itemId -> StockQuantityInternalResponse.of(itemId, quantities.getOrDefault(itemId, 0L)))
+                .toList();
     }
 
     // 오늘 포함 최근 7개 서울 달력일. 종료 시각은 내일 00:00 미만이다.
