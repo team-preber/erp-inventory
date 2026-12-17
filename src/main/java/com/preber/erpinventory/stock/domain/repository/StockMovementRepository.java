@@ -29,7 +29,7 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     @Query("""
             SELECT MAX(m.createdAt) FROM StockMovement m
             WHERE m.stock.id = :stockId
-              AND m.movementType = com.preber.erpinventory.stock.domain.model.StockMovementType.ADJUST
+              AND m.movementType = ADJUST
             """)
     Instant findLastAdjustedAt(@Param("stockId") Long stockId);
 
