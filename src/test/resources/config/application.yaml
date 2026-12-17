@@ -6,3 +6,8 @@ spring:
       resourceserver:
         jwt:
           public-key-location: classpath:erp-security-test/test-public.pem
+
+# 테스트에서는 Eureka 서버에 연결하지 않음
+eureka:
+  client:
+    enabled: false
