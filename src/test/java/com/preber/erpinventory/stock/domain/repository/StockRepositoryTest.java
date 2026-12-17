@@ -200,4 +200,22 @@ class StockRepositoryTest {
 
         assertThat(stocks).extracting(Stock::getId).containsExactly(first.getId(), second.getId());
     }
+
+    @Nested
+    @DisplayName("창고와 부품 ID 목록으로 재고 행 조회")
+    class FindAllByWarehouseAndItemIds {
+
+        @Test
+        @DisplayName("지정한 창고의 요청한 부품 재고만 찾고, 다른 창고의 같은 부품 재고는 제외한다")
+        void findsOnlyRequestedWarehouseAndItems() {
+            Stock target = save(seoul, 214L, 12);
+            save(seoul, 300L, 7);
+            save(gangnam, 214L, 99);
+            flushAndClear();
+
+            List<Stock> stocks = stockRepository.findAllByWarehouse_IdAndItemIdIn(seoul.getId(), List.of(214L, 215L));
+
+            assertThat(stocks).extracting(Stock::getId).containsExactly(target.getId());
+        }
+    }
 }

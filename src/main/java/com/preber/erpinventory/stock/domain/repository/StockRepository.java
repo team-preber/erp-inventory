@@ -23,4 +23,6 @@ public interface StockRepository extends JpaRepository<Stock, Long>, StockReposi
             ORDER BY s.itemId
             """)
     List<Stock> findAllForUpdate(@Param("warehouseId") Long warehouseId, @Param("itemIds") Collection<Long> itemIds);
+
+    List<Stock> findAllByWarehouse_IdAndItemIdIn(Long warehouseId, Collection<Long> itemIds);
 }

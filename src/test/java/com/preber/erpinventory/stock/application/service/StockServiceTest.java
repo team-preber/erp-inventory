@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import java.util.Optional;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
@@ -485,6 +487,63 @@ class StockServiceTest {
                     new CurrentStockSearchRequest(214L, 1L), new AuthenticatedUser(3L, Role.BRANCH_STAFF, null)));
 
             assertErrorCode(thrown, WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    @DisplayName("창고 부품 재고 일괄 조회")
+    class GetStockQuantities {
+
+        private final Warehouse seoul = hqWithId(1L, "WH-HQ-001", "서울 창고");
+
+        @Test
+        @DisplayName("재고 행이 없는 부품은 현재고 0으로 요청 순서대로 반환한다")
+        void returnsZeroForItemsWithoutStockRow() {
+            given(warehouseRepository.existsById(1L)).willReturn(true);
+            given(stockRepository.findAllByWarehouse_IdAndItemIdIn(eq(1L), anyCollection()))
+                    .willReturn(List.of(stockWithId(101L, seoul, 214L, "ENG-OIL", 12, 0, 1)));
+
+            List<StockQuantityInternalResponse> response = stockService.getStockQuantities(1L, List.of(214L, 215L));
+
+            assertThat(response).containsExactly(
+                    new StockQuantityInternalResponse(214L, 12), new StockQuantityInternalResponse(215L, 0));
+            verifyNoInteractions(stockItemReader);
+        }
+
+        @Test
+        @DisplayName("중복된 부품 ID는 처음 나온 순서로 한 번만 반환한다")
+        void returnsDuplicateIdOnce() {
+            given(warehouseRepository.existsById(1L)).willReturn(true);
+            given(stockRepository.findAllByWarehouse_IdAndItemIdIn(eq(1L), anyCollection()))
+                    .willReturn(List.of(stockWithId(101L, seoul, 214L, "ENG-OIL", 12, 0, 1)));
+
+            List<StockQuantityInternalResponse> response =
+                    stockService.getStockQuantities(1L, List.of(215L, 214L, 215L));
+
+            assertThat(response).containsExactly(
+                    new StockQuantityInternalResponse(215L, 0), new StockQuantityInternalResponse(214L, 12));
+        }
+
+        @Test
+        @DisplayName("창고가 없으면 WAREHOUSE_NOT_FOUND다")
+        void rejectsMissingWarehouse() {
+            given(warehouseRepository.existsById(999L)).willReturn(false);
+
+            Throwable thrown = catchThrowable(() -> stockService.getStockQuantities(999L, List.of(214L)));
+
+            assertErrorCode(thrown, WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
+            verify(stockRepository, never()).findAllByWarehouse_IdAndItemIdIn(any(), any());
+        }
+
+        @Test
+        @DisplayName("조회만 하므로 재고 행을 만들거나 저장하지 않는다")
+        void doesNotCreateStockRows() {
+            given(warehouseRepository.existsById(1L)).willReturn(true);
+            given(stockRepository.findAllByWarehouse_IdAndItemIdIn(eq(1L), anyCollection())).willReturn(List.of());
+
+            stockService.getStockQuantities(1L, List.of(214L));
+
+            verify(stockRepository, never()).save(any());
         }
     }
 }
