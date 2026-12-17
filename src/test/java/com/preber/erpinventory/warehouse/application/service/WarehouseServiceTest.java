@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.preber.erpcommon.web.exception.CommonErrorCode;
 import com.preber.erpcommon.web.exception.CommonException;
 import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseSearchRequest;
@@ -28,13 +29,12 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseSortField;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
 import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementClient;
-import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.ProcurementResponse;
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
 import feign.Request;
 import feign.RetryableException;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -356,8 +356,8 @@ class WarehouseServiceTest {
             given(warehouseRepository.findByIdForUpdate(10L)).willReturn(Optional.of(gangnam));
         }
 
-        private static ProcurementResponse<PurchaseOrderInProgressResponse> inProgress(boolean inProgress) {
-            return new ProcurementResponse<>(200, new PurchaseOrderInProgressResponse(1L, inProgress));
+        private static ErpResponse<PurchaseOrderInProgressResponse> inProgress(boolean inProgress) {
+            return ErpResponse.ok(new PurchaseOrderInProgressResponse(1L, inProgress));
         }
 
         @Test
@@ -406,7 +406,7 @@ class WarehouseServiceTest {
         @DisplayName("Procurement 응답에 data가 없으면 PURCHASE_ORDER_CHECK_UNAVAILABLE")
         void rejectsWhenProcurementReturnsNoData() {
             givenDeactivatableHq();
-            given(procurementClient.getInProgress(1L)).willReturn(new ProcurementResponse<>(200, null));
+            given(procurementClient.getInProgress(1L)).willReturn(ErpResponse.ok(null));
 
             Throwable thrown = catchThrowable(() ->
                     warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));
@@ -419,7 +419,7 @@ class WarehouseServiceTest {
         void rejectsWhenProcurementOmitsInProgress() {
             givenDeactivatableHq();
             given(procurementClient.getInProgress(1L))
-                    .willReturn(new ProcurementResponse<>(200, new PurchaseOrderInProgressResponse(1L, null)));
+                    .willReturn(ErpResponse.ok(new PurchaseOrderInProgressResponse(1L, null)));
 
             Throwable thrown = catchThrowable(() ->
                     warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));

@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemServiceResponse;
 import com.sun.net.httpserver.HttpServer;
 import feign.FeignException;
 import java.io.IOException;
@@ -107,13 +107,13 @@ class ItemClientTest {
                 """);
         authenticateWithToken("user-access-token");
 
-        ItemServiceResponse<List<ItemResponse>> response = itemClient.getItems(new ItemBatchRequest(List.of(214L, 999L)));
+        ErpResponse<List<ItemResponse>> response = itemClient.getItems(new ItemBatchRequest(List.of(214L, 999L)));
 
         assertThat(requestMethod.get()).isEqualTo("POST");
         assertThat(requestUri.get().getPath()).isEqualTo("/internal/v1/items/batch");
         assertThat(requestBody.get()).isEqualToIgnoringWhitespace("{\"itemIds\":[214,999]}");
         assertThat(authorization.get()).isEqualTo("Bearer user-access-token");
-        assertThat(response.data()).containsExactly(
+        assertThat(response.getData()).containsExactly(
                 new ItemResponse(214L, "ENG-OIL", "엔진오일", List.of("엔진", "오일"), "8801234567890", "EA", 50, true));
     }
 

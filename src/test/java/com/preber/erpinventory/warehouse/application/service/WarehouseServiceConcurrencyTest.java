@@ -11,6 +11,7 @@ import static org.mockito.BDDMockito.given;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.web.exception.BusinessException;
 import com.preber.erpcommon.web.exception.ErrorCode;
+import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseCreateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseStatusUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
@@ -19,7 +20,6 @@ import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
 import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementClient;
-import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.ProcurementResponse;
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -75,7 +75,7 @@ class WarehouseServiceConcurrencyTest {
     @BeforeEach
     void setUp() {
         given(procurementClient.getInProgress(anyLong()))
-                .willReturn(new ProcurementResponse<>(200, new PurchaseOrderInProgressResponse(1L, false)));
+                .willReturn(ErpResponse.ok(new PurchaseOrderInProgressResponse(1L, false)));
     }
 
     @AfterEach
