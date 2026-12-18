@@ -6,6 +6,7 @@ import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.model.StockReferenceType;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
+import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
@@ -49,10 +50,10 @@ public record StockMovementResponse(
         @Schema(description = "사유 메모", example = "입고 누락분 보정", nullable = true)
         String memo,
 
-        @Schema(description = "처리자 사번. User 서비스 조회 연동 전까지 항상 null", example = "BR002", nullable = true)
+        @Schema(description = "처리자 사번", example = "BR002")
         String actorEmployeeNumber,
 
-        @Schema(description = "처리자 이름. User 서비스 조회 연동 전까지 항상 null", example = "정민수", nullable = true)
+        @Schema(description = "처리자 이름", example = "정민수")
         String actorName,
 
         @Schema(description = "기록 일시", example = "2026-12-07T10:42:00+09:00")
@@ -73,7 +74,7 @@ public record StockMovementResponse(
 ) {
 
     // item이 null이면 Item에서 찾지 못한 부품이다.
-    public static StockMovementResponse of(StockMovement movement, ItemResponse item, boolean amountVisible) {
+    public static StockMovementResponse of(StockMovement movement, ItemResponse item, UserResponse actor, boolean amountVisible) {
         // fetch join 이용해서 N + 1 문제 방지
         Long unitPrice = amountVisible ? movement.getUnitPrice() : null;
         Long totalAmount = unitPrice == null ? null : Math.abs(movement.getDeltaQuantity()) * unitPrice;
@@ -90,8 +91,8 @@ public record StockMovementResponse(
                 movement.getReferenceNumber(),
                 movement.getReason(),
                 movement.getMemo(),
-                null,
-                null,
+                actor.employeeNumber(),
+                actor.name(),
                 movement.getCreatedAt(),
                 movement.getInputMethod(),
                 unitPrice,

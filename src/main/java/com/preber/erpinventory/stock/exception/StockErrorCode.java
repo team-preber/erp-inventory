@@ -20,6 +20,7 @@ public enum StockErrorCode implements ErrorCode {
     STOCK_VERSION_CONFLICT(HttpStatus.CONFLICT, "STOCK_VERSION_CONFLICT", "재고가 다른 요청으로 변경되었습니다. 현재 재고를 다시 조회해 주세요."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 조정이 이미 처리되었습니다."),
     ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    USER_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "USER_SERVICE_UNAVAILABLE", "처리자 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // PurchaseReceipt
     PURCHASE_RECEIPT_LINE_DUPLICATED(HttpStatus.BAD_REQUEST, "PURCHASE_RECEIPT_LINE_DUPLICATED", "입고 라인 번호나 부품이 중복되었습니다."),

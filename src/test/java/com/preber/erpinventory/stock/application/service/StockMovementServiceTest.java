@@ -27,6 +27,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockMovementSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -39,6 +40,7 @@ import com.preber.erpinventory.stock.domain.repository.StockMovementSortField;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
+import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
 import com.preber.erpinventory.warehouse.domain.model.Warehouse;
 import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -82,6 +84,9 @@ class StockMovementServiceTest {
     @Mock
     private StockItemReader stockItemReader;
 
+    @Mock
+    private StockActorReader stockActorReader;
+
     private StockMovementService stockMovementService;
 
     private final Warehouse seoul = hqWithId(1L, "WH-HQ-001", "서울 창고");
@@ -91,7 +96,7 @@ class StockMovementServiceTest {
 
     @BeforeEach
     void setUp() {
-        stockMovementService = new StockMovementService(stockMovementRepository, stockRepository, stockItemReader, CLOCK);
+        stockMovementService = new StockMovementService(stockMovementRepository, stockRepository, stockItemReader, stockActorReader, CLOCK);
     }
 
     private static StockItemSkuQueryDto sku(long itemId, String itemSku) {
@@ -291,6 +296,8 @@ class StockMovementServiceTest {
     @DisplayName("재고 이력 상세 조회")
     class GetMovement {
 
+        private static final UserResponse ACTOR = new UserResponse(1L, "정민수", "BR002");
+
         private final StockMovement fieldOut = withId(fieldOutbound(gangnamStock, -2, 38_500), 502L,
                 Instant.parse("2026-12-07T01:42:00Z"));
 
@@ -299,6 +306,7 @@ class StockMovementServiceTest {
         void returnsFieldOutboundWithAmount() {
             given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
             given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of(215L, item(215, "BRK-PAD", "브레이크 패드")));
+            given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_MANAGER);
 
@@ -310,10 +318,24 @@ class StockMovementServiceTest {
         }
 
         @Test
+        @DisplayName("저장된 처리자 ID로 User에서 읽은 사번과 이름을 붙인다")
+        void attachesActor() {
+            given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
+            given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of());
+            given(stockActorReader.readActor(1L)).willReturn(ACTOR);
+
+            StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_MANAGER);
+
+            assertThat(response.actorEmployeeNumber()).isEqualTo("BR002");
+            assertThat(response.actorName()).isEqualTo("정민수");
+        }
+
+        @Test
         @DisplayName("BRANCH_STAFF에게는 금액 필드를 비운다(null)")
         void hidesAmountForBranchStaff() {
             given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
             given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of());
+            given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_STAFF);
 
@@ -329,6 +351,7 @@ class StockMovementServiceTest {
                     StockReferenceType.PURCHASE_ORDER, 200), 401L, Instant.parse("2026-04-19T05:30:02Z"));
             given(stockMovementRepository.findWithStockById(401L)).willReturn(Optional.of(inbound));
             given(stockItemReader.readItems(List.of(214L))).willReturn(Map.of());
+            given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(401L, ADMIN);
 
@@ -346,7 +369,7 @@ class StockMovementServiceTest {
             Throwable thrown = catchThrowable(() -> stockMovementService.getMovement(401L, BRANCH_STAFF));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_MOVEMENT_NOT_FOUND);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(stockItemReader, stockActorReader);
         }
 
         @Test
