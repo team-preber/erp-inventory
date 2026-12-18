@@ -90,7 +90,7 @@ class PurchaseReceiptServiceTest {
     }
 
     private static PurchaseReceiptRequest request(List<PurchaseReceiptLineRequest> lines) {
-        return new PurchaseReceiptRequest(ORDER_ID, ORDER_NUMBER, 1L, MEMO, lines);
+        return new PurchaseReceiptRequest(ORDER_ID, ORDER_NUMBER, 1L, ACTOR_ID, MEMO, lines);
     }
 
     private static PurchaseReceiptRequest twoLines() {
@@ -180,7 +180,7 @@ class PurchaseReceiptServiceTest {
             givenReadyToApply(List.of(oil, filter));
 
             PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(2, 215L, 50), line(1, 214L, 200))), ACTOR_ID);
+                    request(List.of(line(2, 215L, 50), line(1, 214L, 200))));
 
             assertThat(oil.getCurrentQuantity()).isEqualTo(212);
             assertThat(filter.getCurrentQuantity()).isEqualTo(53);
@@ -221,7 +221,7 @@ class PurchaseReceiptServiceTest {
             givenItems(List.of(item(214L, true), item(215L, true)));
             givenReadyToApply(List.of(oil));
 
-            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID);
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines());
 
             ArgumentCaptor<Stock> created = ArgumentCaptor.forClass(Stock.class);
             verify(stockRepository).save(created.capture());
@@ -241,7 +241,7 @@ class PurchaseReceiptServiceTest {
             givenReadyToApply(List.of(oil));
 
             PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(1, 214L, 200))), ACTOR_ID);
+                    request(List.of(line(1, 214L, 200))));
 
             assertThat(response.received()).isTrue();
             assertThat(oil.getCurrentQuantity()).isEqualTo(212);
@@ -257,7 +257,7 @@ class PurchaseReceiptServiceTest {
         void replaysWithoutCallingItem() {
             given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(receivedLedger());
 
-            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID);
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines());
 
             verifyNoInteractions(stockItemReader, stockRepository, warehouseRepository);
             verify(stockMovementRepository, never()).saveAllAndFlush(anyList());
@@ -267,24 +267,13 @@ class PurchaseReceiptServiceTest {
         }
 
         @Test
-        @DisplayName("처리자가 다른 재시도는 PURCHASE_RECEIPT_MISMATCH다")
-        void rejectsDifferentAuthenticatedActorForReceivedOrder() {
-            given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(receivedLedger());
-
-            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines(), 8L));
-
-            assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
-            verifyNoInteractions(stockItemReader, stockRepository, warehouseRepository);
-        }
-
-        @Test
         @DisplayName("같은 라인의 수량이 다르면 PURCHASE_RECEIPT_MISMATCH다")
         void rejectsDifferentQuantityForReceivedOrder() {
             given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(List.of(
                     ledgerLine(stockWithId(11L, warehouse, 214L, "SKU-214", 12, 0, 1), 1, 200, APPLIED_AT)));
 
             Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(1, 214L, 150))), ACTOR_ID));
+                    request(List.of(line(1, 214L, 150)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
             verifyNoInteractions(stockItemReader);
@@ -296,7 +285,7 @@ class PurchaseReceiptServiceTest {
             given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(List.of(
                     ledgerLine(stockWithId(11L, warehouse, 214L, "SKU-214", 12, 0, 1), 1, 200, APPLIED_AT)));
 
-            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID));
+            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines()));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
             verifyNoInteractions(stockItemReader);
@@ -311,7 +300,7 @@ class PurchaseReceiptServiceTest {
         @DisplayName("라인 번호가 중복되면 PURCHASE_RECEIPT_LINE_DUPLICATED이고 아무것도 조회하지 않는다")
         void rejectsDuplicateLineNumber() {
             Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(1, 214L, 200), line(1, 215L, 50))), ACTOR_ID));
+                    request(List.of(line(1, 214L, 200), line(1, 215L, 50)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_LINE_DUPLICATED);
             verifyNoInteractions(stockMovementRepository, stockItemReader, stockRepository, warehouseRepository);
@@ -321,7 +310,7 @@ class PurchaseReceiptServiceTest {
         @DisplayName("부품이 중복되면 PURCHASE_RECEIPT_LINE_DUPLICATED이고 아무것도 조회하지 않는다")
         void rejectsDuplicateItem() {
             Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(1, 214L, 200), line(2, 214L, 50))), ACTOR_ID));
+                    request(List.of(line(1, 214L, 200), line(2, 214L, 50)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_LINE_DUPLICATED);
             verifyNoInteractions(stockMovementRepository, stockItemReader, stockRepository, warehouseRepository);
@@ -333,7 +322,7 @@ class PurchaseReceiptServiceTest {
             givenNotReceived();
             givenItems(List.of(item(214L, true)));
 
-            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID));
+            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines()));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_ITEM_NOT_FOUND);
             verify(stockMovementRepository, never()).lockPurchaseReceipt(any());
@@ -348,7 +337,7 @@ class PurchaseReceiptServiceTest {
             givenItems(List.of(item(214L, true), item(215L, true)));
             given(warehouseRepository.findById(1L)).willReturn(Optional.of(warehouse));
 
-            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID));
+            Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines()));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_WAREHOUSE_INACTIVE);
             verifyNoInteractions(stockRepository);
@@ -374,7 +363,7 @@ class PurchaseReceiptServiceTest {
             given(stockRepository.save(any(Stock.class))).willThrow(violationOf("uk_stocks_warehouse_item"));
             givenLedgerSaved();
 
-            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID);
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines());
 
             verify(stockMovementRepository, times(2)).lockPurchaseReceipt(ORDER_ID);
             assertThat(response.movements()).extracting(PurchaseReceiptMovementResponse::newQuantity)
@@ -394,7 +383,7 @@ class PurchaseReceiptServiceTest {
             given(stockMovementRepository.saveAllAndFlush(anyList()))
                     .willThrow(violationOf("uk_stock_movements_reference_line"));
 
-            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines(), ACTOR_ID);
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines());
 
             assertThat(response.appliedAt()).isEqualTo(APPLIED_AT);
             assertThat(response.movements()).extracting(PurchaseReceiptMovementResponse::newQuantity)
@@ -413,7 +402,7 @@ class PurchaseReceiptServiceTest {
             given(stockMovementRepository.saveAllAndFlush(anyList())).willThrow(violation);
 
             Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(
-                    request(List.of(line(1, 214L, 200))), ACTOR_ID));
+                    request(List.of(line(1, 214L, 200)))));
 
             assertThat(thrown).isSameAs(violation);
         }

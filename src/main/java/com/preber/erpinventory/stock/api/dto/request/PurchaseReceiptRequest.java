@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
-@Schema(description = "구매 주문 입고 재고 반영 요청. 처리자 ID는 인증 토큰에서 읽으며 같은 주문의 재시도는 같은 본문으로 보낸다")
+@Schema(description = "구매 주문 입고 재고 반영 요청. 같은 주문의 재시도는 같은 본문으로 보낸다")
 public record PurchaseReceiptRequest(
         @Schema(description = "구매 주문 ID (Procurement). 주문당 한 번만 반영한다", example = "501",
                 requiredMode = Schema.RequiredMode.REQUIRED)
@@ -27,6 +27,11 @@ public record PurchaseReceiptRequest(
         @NotNull(message = "창고를 선택해 주세요.")
         @Positive(message = "창고 ID는 양수여야 합니다.")
         Long warehouseId,
+
+        @Schema(description = "입고 처리 사용자 ID", example = "7", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotNull(message = "처리 사용자 ID는 필수입니다.")
+        @Positive(message = "처리 사용자 ID는 양수여야 합니다.")
+        Long actorUserId,
 
         @Schema(description = "입고 메모 (최대 500자)", example = "1차 입고", nullable = true)
         @Size(max = 500, message = "메모는 500자 이하여야 합니다.")

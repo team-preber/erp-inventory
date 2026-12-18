@@ -2,7 +2,6 @@ package com.preber.erpinventory.stock.api.controller;
 
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.global.security.AllRoles;
-import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptRequest;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
 import com.preber.erpinventory.stock.application.service.PurchaseReceiptService;
@@ -13,8 +12,6 @@ import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,7 +39,6 @@ public class PurchaseReceiptInternalController {
                     - 호출 서비스: Procurement (구매 주문 입고 처리)
                     - 인증: 호출 서비스가 전달한 사용자 액세스 토큰
                     - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
-                    - 입고 처리자 ID는 전달된 액세스 토큰의 sub에서 읽는다
                     - 주문의 모든 라인 수량을 납품 창고 재고에 한 번에 더하고 라인마다 INBOUND 원장을 남긴다. 부분 입고는 없다
                     - 주문 ID마다 한 번만 반영한다. 결과가 불분명하면 같은 본문으로 다시 보내면 되고, Idempotency-Key 헤더는 받지 않는다
                     - 이미 반영된 주문에 같은 내용을 보내면 재고를 다시 바꾸지 않고 처음 반영한 결과를 반환한다
@@ -76,11 +72,8 @@ public class PurchaseReceiptInternalController {
     @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 없음")
     @AllRoles
     @PostMapping("/purchase-receipts")
-    public ErpResponse<PurchaseReceiptResponse> applyPurchaseReceipt(
-            @Valid @RequestBody PurchaseReceiptRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        AuthenticatedUser user = AuthenticatedUser.from(jwt);
-        return ErpResponse.ok(purchaseReceiptService.applyPurchaseReceipt(request, user.userId()));
+    public ErpResponse<PurchaseReceiptResponse> applyPurchaseReceipt(@Valid @RequestBody PurchaseReceiptRequest request) {
+        return ErpResponse.ok(purchaseReceiptService.applyPurchaseReceipt(request));
     }
 
     @Operation(

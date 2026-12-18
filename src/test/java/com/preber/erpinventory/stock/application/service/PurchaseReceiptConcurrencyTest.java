@@ -122,7 +122,7 @@ class PurchaseReceiptConcurrencyTest {
     }
 
     private PurchaseReceiptRequest receipt() {
-        return new PurchaseReceiptRequest(purchaseOrderId, "PO-2026-0001", warehouse.getId(), "1차 입고", List.of(
+        return new PurchaseReceiptRequest(purchaseOrderId, "PO-2026-0001", warehouse.getId(), 7L, "1차 입고", List.of(
                 new PurchaseReceiptLineRequest(1, existingItemId, 200L),
                 new PurchaseReceiptLineRequest(2, newItemId, 50L)));
     }
@@ -159,7 +159,7 @@ class PurchaseReceiptConcurrencyTest {
                     if (!start.await(STEP_TIMEOUT_SECONDS, SECONDS)) {
                         throw new IllegalStateException("시작 신호를 받지 못했다");
                     }
-                    return purchaseReceiptService.applyPurchaseReceipt(request, ADMIN.userId());
+                    return purchaseReceiptService.applyPurchaseReceipt(request);
                 }));
             }
             assertThat(ready.await(STEP_TIMEOUT_SECONDS, SECONDS)).isTrue();
@@ -194,8 +194,8 @@ class PurchaseReceiptConcurrencyTest {
         CompletableFuture<PurchaseReceiptResponse> firstResponse = new CompletableFuture<>();
 
         Future<PurchaseReceiptResponse> second = runWhileHolding(
-                () -> firstResponse.complete(purchaseReceiptService.applyPurchaseReceipt(request, ADMIN.userId())),
-                () -> purchaseReceiptService.applyPurchaseReceipt(request, ADMIN.userId()));
+                () -> firstResponse.complete(purchaseReceiptService.applyPurchaseReceipt(request)),
+                () -> purchaseReceiptService.applyPurchaseReceipt(request));
 
         PurchaseReceiptResponse replayed = second.get(STEP_TIMEOUT_SECONDS, SECONDS);
         assertThat(replayed).isEqualTo(firstResponse.get(STEP_TIMEOUT_SECONDS, SECONDS));
@@ -212,7 +212,7 @@ class PurchaseReceiptConcurrencyTest {
 
         Future<PurchaseReceiptResponse> receipt = runWhileHolding(
                 () -> stockAdjustmentService.adjust(adjustment, UUID.randomUUID().toString(), ADMIN),
-                () -> purchaseReceiptService.applyPurchaseReceipt(receipt(), ADMIN.userId()));
+                () -> purchaseReceiptService.applyPurchaseReceipt(receipt()));
 
         PurchaseReceiptResponse response = receipt.get(STEP_TIMEOUT_SECONDS, SECONDS);
         assertThat(response.movements()).containsExactly(
