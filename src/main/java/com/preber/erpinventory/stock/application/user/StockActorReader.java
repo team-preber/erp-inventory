@@ -29,10 +29,12 @@ public class StockActorReader {
             log.warn("처리자 조회에 실패했습니다. userId={}, status={}", userId, exception.status(), exception);
             throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
         }
-        if (response == null || response.getData() == null) {
-            log.warn("처리자 조회 응답 본문이 비어 있습니다. userId={}", userId);
+        UserResponse actor = response == null ? null : response.getData();
+        if (actor == null || !userId.equals(actor.id()) || actor.name() == null || actor.name().isBlank()
+                || actor.employeeNumber() == null || actor.employeeNumber().isBlank()) {
+            log.warn("처리자 조회 응답의 사용자 정보가 올바르지 않습니다. userId={}", userId);
             throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
         }
-        return response.getData();
+        return actor;
     }
 }

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -67,6 +68,22 @@ class StockActorReaderTest {
     @DisplayName("응답 본문에 사용자가 없으면 USER_SERVICE_UNAVAILABLE이다")
     void rejectsEmptyBody() {
         given(userClient.getUser(USER_ID)).willReturn(ErpResponse.ok(null));
+
+        assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "4,정민수,BR002",
+            ",정민수,BR002",
+            "3,,BR002",
+            "3,' ',BR002",
+            "3,정민수,",
+            "3,정민수,' '"
+    })
+    @DisplayName("다른 사용자 또는 이름, 사번이 누락된 응답은 USER_SERVICE_UNAVAILABLE이다")
+    void rejectsInvalidActor(Long id, String name, String employeeNumber) {
+        given(userClient.getUser(USER_ID)).willReturn(ErpResponse.ok(new UserResponse(id, name, employeeNumber)));
 
         assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
     }
