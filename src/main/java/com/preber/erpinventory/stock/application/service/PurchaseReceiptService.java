@@ -51,24 +51,24 @@ public class PurchaseReceiptService {
     private final StockItemReader stockItemReader;
     private final TransactionTemplate transactionTemplate;
 
-    public PurchaseReceiptResponse applyPurchaseReceipt(PurchaseReceiptRequest request) {
+    public PurchaseReceiptResponse applyPurchaseReceipt(PurchaseReceiptRequest request, Long actorUserId) {
         validateDistinctLines(request.lines());
 
         // 재시도는 저장된 원장으로 끝나므로 Item을 부르지 않는다.
-        PurchaseReceiptResponse received = transactionTemplate.execute(status -> findReceived(request));
+        PurchaseReceiptResponse received = transactionTemplate.execute(status -> findReceived(request, actorUserId));
         if (received != null) {
             return received;
         }
 
         Map<Long, ItemResponse> items = readItems(request.lines());
         try {
-            return receive(request, items);
+            return receive(request, actorUserId, items);
         } catch (DataIntegrityViolationException exception) {
             if (!ConstraintViolations.isViolationOf(exception, STOCK_UNIQUE_CONSTRAINT)) {
                 throw exception;
             }
             // 같은 순간 수동 조정이 같은 재고 행을 먼저 만든 경우. 새 트랜잭션에서 그 행을 잠그고 한 번 다시 반영한다.
-            return receive(request, items);
+            return receive(request, actorUserId, items);
         }
     }
 
@@ -93,12 +93,12 @@ public class PurchaseReceiptService {
     }
 
     // 원장이 없으면 null
-    private PurchaseReceiptResponse findReceived(PurchaseReceiptRequest request) {
+    private PurchaseReceiptResponse findReceived(PurchaseReceiptRequest request, Long actorUserId) {
         List<StockMovement> movements = stockMovementRepository.findPurchaseReceiptMovements(request.purchaseOrderId());
         if (movements.isEmpty()) {
             return null;
         }
-        return replay(request, movements);
+        return replay(request, actorUserId, movements);
     }
 
     // 비활성 부품은 허용한다. 이미 확정된 주문의 입고이기 때문이다.
@@ -112,14 +112,14 @@ public class PurchaseReceiptService {
     }
 
     // 같은 주문의 원장이 먼저 저장돼 UNIQUE 위반이 나면, 롤백된 뒤 새 트랜잭션에서 그 원장을 읽어 대조한다.
-    private PurchaseReceiptResponse receive(PurchaseReceiptRequest request, Map<Long, ItemResponse> items) {
+    private PurchaseReceiptResponse receive(PurchaseReceiptRequest request, Long actorUserId, Map<Long, ItemResponse> items) {
         try {
-            return transactionTemplate.execute(status -> receiveInTransaction(request, items));
+            return transactionTemplate.execute(status -> receiveInTransaction(request, actorUserId, items));
         } catch (DataIntegrityViolationException exception) {
             if (!ConstraintViolations.isViolationOf(exception, REFERENCE_LINE_UNIQUE_CONSTRAINT)) {
                 throw exception;
             }
-            PurchaseReceiptResponse received = transactionTemplate.execute(status -> findReceived(request));
+            PurchaseReceiptResponse received = transactionTemplate.execute(status -> findReceived(request, actorUserId));
             if (received == null) {
                 throw exception;
             }
@@ -127,10 +127,10 @@ public class PurchaseReceiptService {
         }
     }
 
-    private PurchaseReceiptResponse receiveInTransaction(PurchaseReceiptRequest request, Map<Long, ItemResponse> items) {
+    private PurchaseReceiptResponse receiveInTransaction(PurchaseReceiptRequest request, Long actorUserId, Map<Long, ItemResponse> items) {
         // 같은 주문의 요청은 여기서 한 줄로 선다. 앞 요청이 커밋한 뒤 들어오면 아래 조회에서 그 원장을 본다.
         stockMovementRepository.lockPurchaseReceipt(request.purchaseOrderId());
-        PurchaseReceiptResponse received = findReceived(request);
+        PurchaseReceiptResponse received = findReceived(request, actorUserId);
         if (received != null) {
             return received;
         }
@@ -161,7 +161,7 @@ public class PurchaseReceiptService {
                     .referenceLineNumber(line.lineNumber())
                     .reason(RECEIPT_REASON)
                     .memo(request.receiptMemo())
-                    .actorUserId(request.actorUserId())
+                    .actorUserId(actorUserId)
                     .idempotencyKey(null)
                     .build());
         }
@@ -193,7 +193,9 @@ public class PurchaseReceiptService {
 
     // 라인 수가 같고, 라인 번호마다 부품과 수량이 같으며, 창고, 처리자, 메모, 주문 번호가 같아야 같은 요청이다.
     // 일부 라인만 있는 원장도 다른 요청으로 본다.
-    private static PurchaseReceiptResponse replay(PurchaseReceiptRequest request, List<StockMovement> movements) {
+    private static PurchaseReceiptResponse replay(PurchaseReceiptRequest request,
+                                                  Long actorUserId,
+                                                  List<StockMovement> movements) {
         if (movements.size() != request.lines().size()) {
             throw new StockException(StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
         }
@@ -203,7 +205,7 @@ public class PurchaseReceiptService {
         }
         for (PurchaseReceiptLineRequest line : request.lines()) {
             StockMovement movement = byLineNumber.get(line.lineNumber());
-            if (movement == null || !sameLine(movement, line, request)) {
+            if (movement == null || !sameLine(movement, line, request, actorUserId)) {
                 throw new StockException(StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
             }
         }
@@ -211,12 +213,12 @@ public class PurchaseReceiptService {
     }
 
     private static boolean sameLine(StockMovement movement, PurchaseReceiptLineRequest line,
-                                    PurchaseReceiptRequest request) {
+                                    PurchaseReceiptRequest request, Long actorUserId) {
         Stock stock = movement.getStock();
         return stock.getItemId().equals(line.itemId())
                 && movement.getDeltaQuantity() == line.quantity()
                 && stock.getWarehouse().getId().equals(request.warehouseId())
-                && Objects.equals(movement.getActorUserId(), request.actorUserId())
+                && Objects.equals(movement.getActorUserId(), actorUserId)
                 && Objects.equals(movement.getMemo(), request.receiptMemo())
                 && Objects.equals(movement.getReferenceNumber(), request.orderNumber());
     }

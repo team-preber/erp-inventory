@@ -2,6 +2,7 @@ package com.preber.erpinventory.stock.api.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -41,7 +42,7 @@ class PurchaseReceiptInternalControllerTest {
     private static final String URI = "/internal/v1/stock-movements/purchase-receipts";
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
     private static final String BODY = """
-            {"purchaseOrderId":501,"orderNumber":"PO-2026-0001","warehouseId":1,"actorUserId":7,
+            {"purchaseOrderId":501,"orderNumber":"PO-2026-0001","warehouseId":1,
              "receiptMemo":"1차 입고","lines":[{"lineNumber":1,"itemId":214,"quantity":200}]}
             """;
 
@@ -68,11 +69,11 @@ class PurchaseReceiptInternalControllerTest {
     @Test
     @DisplayName("Idempotency-Key 헤더 없이 반영 결과와 라인별 수량 변화를 반환한다")
     void returnsAppliedReceipt() {
-        given(purchaseReceiptService.applyPurchaseReceipt(any())).willReturn(new PurchaseReceiptResponse(
+        given(purchaseReceiptService.applyPurchaseReceipt(any(), eq(7L))).willReturn(new PurchaseReceiptResponse(
                 true, 501L, "PO-2026-0001", 1L, Instant.parse("2026-12-16T01:00:00Z"),
                 List.of(new PurchaseReceiptMovementResponse(1, 214L, 200, 12, 212))));
 
-        MvcTestResult result = post(BODY, TOKENS.validToken("HQ_STAFF"));
+        MvcTestResult result = post(BODY, TOKENS.validToken("7", "HQ_STAFF"));
 
         assertThat(result).hasStatus(HttpStatus.OK);
         assertThat(result).bodyJson().extractingPath("$.data.received").isEqualTo(true);
@@ -85,15 +86,15 @@ class PurchaseReceiptInternalControllerTest {
         assertThat(result).bodyJson().extractingPath("$.data.movements[0].deltaQuantity").isEqualTo(200);
         assertThat(result).bodyJson().extractingPath("$.data.movements[0].previousQuantity").isEqualTo(12);
         assertThat(result).bodyJson().extractingPath("$.data.movements[0].newQuantity").isEqualTo(212);
-        verify(purchaseReceiptService).applyPurchaseReceipt(new PurchaseReceiptRequest(501L, "PO-2026-0001", 1L, 7L,
-                "1차 입고", List.of(new PurchaseReceiptLineRequest(1, 214L, 200L))));
+        verify(purchaseReceiptService).applyPurchaseReceipt(new PurchaseReceiptRequest(501L, "PO-2026-0001", 1L,
+                "1차 입고", List.of(new PurchaseReceiptLineRequest(1, 214L, 200L))), 7L);
     }
 
     @Test
     @DisplayName("라인이 없으면 400 INVALID_INPUT_VALUE이며 서비스를 호출하지 않는다")
     void rejectsEmptyLines() {
         MvcTestResult result = post("""
-                {"purchaseOrderId":501,"orderNumber":"PO-2026-0001","warehouseId":1,"actorUserId":7,"lines":[]}
+                {"purchaseOrderId":501,"orderNumber":"PO-2026-0001","warehouseId":1,"lines":[]}
                 """, TOKENS.validToken("ADMIN"));
 
         assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
@@ -104,13 +105,28 @@ class PurchaseReceiptInternalControllerTest {
     @Test
     @DisplayName("이미 반영된 주문과 내용이 다르면 409 PURCHASE_RECEIPT_MISMATCH이다")
     void returnsMismatchCode() {
-        given(purchaseReceiptService.applyPurchaseReceipt(any()))
+        given(purchaseReceiptService.applyPurchaseReceipt(any(), eq(7L)))
                 .willThrow(new StockException(StockErrorCode.PURCHASE_RECEIPT_MISMATCH));
 
-        MvcTestResult result = post(BODY, TOKENS.validToken("ADMIN"));
+        MvcTestResult result = post(BODY, TOKENS.validToken("7", "ADMIN"));
 
         assertThat(result).hasStatus(HttpStatus.CONFLICT);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("PURCHASE_RECEIPT_MISMATCH");
+    }
+
+    @Test
+    @DisplayName("구버전 요청이 처리자 ID를 보내도 JWT의 사용자 ID를 사용한다")
+    void usesAuthenticatedActorInsteadOfBody() {
+        given(purchaseReceiptService.applyPurchaseReceipt(any(), eq(8L)))
+                .willReturn(new PurchaseReceiptResponse(true, 501L, "PO-2026-0001", 1L,
+                        Instant.parse("2026-12-16T01:00:00Z"), List.of()));
+
+        String legacyBody = BODY.replace("\"warehouseId\":1", "\"warehouseId\":1,\"actorUserId\":7");
+        MvcTestResult result = post(legacyBody, TOKENS.validToken("8", "HQ_STAFF"));
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        verify(purchaseReceiptService).applyPurchaseReceipt(new PurchaseReceiptRequest(501L, "PO-2026-0001", 1L,
+                "1차 입고", List.of(new PurchaseReceiptLineRequest(1, 214L, 200L))), 8L);
     }
 
     @Test
