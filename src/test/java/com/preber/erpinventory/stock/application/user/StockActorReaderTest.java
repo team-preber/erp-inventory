@@ -18,7 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -72,18 +72,20 @@ class StockActorReaderTest {
         assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
     }
 
-    @ParameterizedTest
-    @CsvSource({
-            "4,정민수,BR002",
-            ",정민수,BR002",
-            "3,,BR002",
-            "3,' ',BR002",
-            "3,정민수,",
-            "3,정민수,' '"
-    })
-    @DisplayName("다른 사용자 또는 이름, 사번이 누락된 응답은 USER_SERVICE_UNAVAILABLE이다")
-    void rejectsInvalidActor(Long id, String name, String employeeNumber) {
-        given(userClient.getUser(USER_ID)).willReturn(ErpResponse.ok(new UserResponse(id, name, employeeNumber)));
+    @Test
+    @DisplayName("응답이 없으면 USER_SERVICE_UNAVAILABLE이다")
+    void rejectsEmptyResponse() {
+        given(userClient.getUser(USER_ID)).willReturn(null);
+
+        assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
+    }
+
+    @ParameterizedTest(name = "응답 사용자 ID={0}")
+    @NullSource
+    @ValueSource(longs = 4L)
+    @DisplayName("응답의 사용자 ID가 없거나 요청과 다르면 USER_SERVICE_UNAVAILABLE이다")
+    void rejectsMismatchedActorId(Long id) {
+        given(userClient.getUser(USER_ID)).willReturn(ErpResponse.ok(new UserResponse(id, "정민수", "BR002")));
 
         assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
     }

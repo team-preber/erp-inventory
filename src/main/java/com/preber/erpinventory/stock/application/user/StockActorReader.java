@@ -30,8 +30,7 @@ public class StockActorReader {
             throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
         }
         UserResponse actor = response == null ? null : response.getData();
-        if (actor == null || !userId.equals(actor.id()) || actor.name() == null || actor.name().isBlank()
-                || actor.employeeNumber() == null || actor.employeeNumber().isBlank()) {
+        if (actor == null || !userId.equals(actor.id())) {
             log.warn("처리자 조회 응답의 사용자 정보가 올바르지 않습니다. userId={}", userId);
             throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
         }
