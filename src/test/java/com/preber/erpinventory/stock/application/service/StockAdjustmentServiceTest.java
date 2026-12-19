@@ -115,7 +115,7 @@ class StockAdjustmentServiceTest {
     private void givenItem(boolean active) {
         given(stockItemReader.readItem(anyLong())).willAnswer(invocation -> {
             long id = invocation.getArgument(0);
-            return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 50, active);
+            return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 50, null, active);
         });
     }
 

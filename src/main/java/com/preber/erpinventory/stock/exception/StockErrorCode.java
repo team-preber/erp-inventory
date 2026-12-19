@@ -11,15 +11,20 @@ public enum StockErrorCode implements ErrorCode {
     // Stock
     STOCK_ADJUSTMENT_QUANTITY_ZERO(HttpStatus.BAD_REQUEST, "STOCK_ADJUSTMENT_QUANTITY_ZERO", "증가, 감소 수량은 1 이상이어야 합니다."),
     STOCK_ADJUSTMENT_MEMO_REQUIRED(HttpStatus.BAD_REQUEST, "STOCK_ADJUSTMENT_MEMO_REQUIRED", "기타 사유는 메모를 입력해 주세요."),
-    STOCK_QUANTITY_OUT_OF_RANGE(HttpStatus.BAD_REQUEST, "STOCK_QUANTITY_OUT_OF_RANGE", "조정 후 재고가 0보다 작거나 허용 범위를 벗어납니다."),
+    STOCK_QUANTITY_OUT_OF_RANGE(HttpStatus.BAD_REQUEST, "STOCK_QUANTITY_OUT_OF_RANGE", "변경 후 재고가 0보다 작거나 허용 범위를 벗어납니다."),
     STOCK_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "STOCK_ITEM_NOT_FOUND", "부품을 찾을 수 없습니다."),
-    STOCK_ITEM_INACTIVE(HttpStatus.CONFLICT, "STOCK_ITEM_INACTIVE", "비활성 부품의 재고는 조정할 수 없습니다."),
-    STOCK_WAREHOUSE_INACTIVE(HttpStatus.CONFLICT, "STOCK_WAREHOUSE_INACTIVE", "비활성 창고의 재고는 조정할 수 없습니다."),
+    STOCK_ITEM_INACTIVE(HttpStatus.CONFLICT, "STOCK_ITEM_INACTIVE", "비활성 부품의 재고는 변경할 수 없습니다."),
+    STOCK_WAREHOUSE_INACTIVE(HttpStatus.CONFLICT, "STOCK_WAREHOUSE_INACTIVE", "비활성 창고의 재고는 변경할 수 없습니다."),
     STOCK_BELOW_RESERVED(HttpStatus.CONFLICT, "STOCK_BELOW_RESERVED", "조정 후 재고가 예약 재고보다 적습니다."),
     STOCK_ADJUSTMENT_NO_CHANGE(HttpStatus.CONFLICT, "STOCK_ADJUSTMENT_NO_CHANGE", "현재 재고와 같은 수량으로는 조정할 수 없습니다."),
     STOCK_VERSION_CONFLICT(HttpStatus.CONFLICT, "STOCK_VERSION_CONFLICT", "재고가 다른 요청으로 변경되었습니다. 현재 재고를 다시 조회해 주세요."),
-    IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 조정이 이미 처리되었습니다."),
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 요청이 이미 처리되었습니다."),
     ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
+    // FieldOutbound
+    STOCK_INSUFFICIENT(HttpStatus.CONFLICT, "STOCK_INSUFFICIENT", "가용 재고가 부족합니다. 현재 재고를 다시 조회해 주세요."),
+    FIELD_OUTBOUND_MEMO_REQUIRED(HttpStatus.BAD_REQUEST, "FIELD_OUTBOUND_MEMO_REQUIRED", "기타 사유는 메모를 입력해 주세요."),
+    FIELD_OUTBOUND_ITEM_DUPLICATED(HttpStatus.BAD_REQUEST, "FIELD_OUTBOUND_ITEM_DUPLICATED", "같은 부품이 여러 줄에 있습니다. 한 줄로 합쳐 주세요."),
 
     // PurchaseReceipt
     PURCHASE_RECEIPT_LINE_DUPLICATED(HttpStatus.BAD_REQUEST, "PURCHASE_RECEIPT_LINE_DUPLICATED", "입고 라인 번호나 부품이 중복되었습니다."),

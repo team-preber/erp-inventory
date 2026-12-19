@@ -8,6 +8,7 @@ import java.util.List;
  * @param barcode        부품 바코드. 없으면 null. 현장 출고 바코드 스캔에 쓴다
  * @param unit           부품 단위 코드 (EA, SET 등). 재고 서비스는 해석하지 않고 그대로 응답에 넣는다
  * @param safetyQuantity 부품별 안전재고. 모든 창고에 같은 값을 쓴다
+ * @param unitPrice      부품 단가 (원). 현장 출고 원장에 출고 시점 단가로 남긴다
  */
 public record ItemResponse(
         Long id,
@@ -17,6 +18,7 @@ public record ItemResponse(
         String barcode,
         String unit,
         long safetyQuantity,
+        Long unitPrice,
         boolean active)
 {
 }

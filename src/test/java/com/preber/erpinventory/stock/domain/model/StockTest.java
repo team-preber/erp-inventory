@@ -106,6 +106,57 @@ class StockTest {
     }
 
     @Nested
+    @DisplayName("가용 재고")
+    class AvailableQuantity {
+
+        @Test
+        @DisplayName("현재고에서 예약 재고를 뺀 수량이다")
+        void subtractsReserved() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 100, 30, 0);
+
+            assertThat(stock.getAvailableQuantity()).isEqualTo(70);
+        }
+    }
+
+    @Nested
+    @DisplayName("출고 차감")
+    class Decrease {
+
+        @Test
+        @DisplayName("수량만큼 현재고를 줄이고 예약 재고는 유지한다")
+        void subtractsQuantity() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 12, 2, 0);
+
+            stock.decrease(10);
+
+            assertThat(stock.getCurrentQuantity()).isEqualTo(2);
+            assertThat(stock.getReservedQuantity()).isEqualTo(2);
+            assertThat(stock.getAvailableQuantity()).isZero();
+        }
+
+        @Test
+        @DisplayName("가용 재고보다 많으면 STOCK_INSUFFICIENT이고 현재고를 바꾸지 않는다")
+        void rejectsMoreThanAvailable() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 12, 3, 0);
+
+            Throwable thrown = catchThrowable(() -> stock.decrease(10));
+
+            assertErrorCode(thrown, StockErrorCode.STOCK_INSUFFICIENT);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(12);
+        }
+
+        @Test
+        @DisplayName("0 이하 수량이면 STOCK_QUANTITY_OUT_OF_RANGE이고 현재고를 바꾸지 않는다")
+        void rejectsNonPositive() {
+            Stock stock = stockWithId(1L, warehouse, 10L, "SKU-10", 12, 0, 0);
+
+            assertErrorCode(catchThrowable(() -> stock.decrease(0)), StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertErrorCode(catchThrowable(() -> stock.decrease(-1)), StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+            assertThat(stock.getCurrentQuantity()).isEqualTo(12);
+        }
+    }
+
+    @Nested
     @DisplayName("버전 검증")
     class ValidateVersion {
 
