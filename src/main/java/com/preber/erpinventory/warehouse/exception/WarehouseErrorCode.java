@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 public enum WarehouseErrorCode implements ErrorCode {
     WAREHOUSE_NOT_FOUND(HttpStatus.NOT_FOUND, "WAREHOUSE_NOT_FOUND", "창고를 찾을 수 없습니다."),
     BRANCH_WAREHOUSE_NOT_FOUND(HttpStatus.NOT_FOUND, "BRANCH_WAREHOUSE_NOT_FOUND", "소속 지점 창고를 찾을 수 없습니다."),
+    WAREHOUSE_ACCESS_DENIED(HttpStatus.FORBIDDEN, "WAREHOUSE_ACCESS_DENIED", "소속 지점 창고만 조회할 수 있습니다."),
     INVALID_SUPPLY_WAREHOUSE(HttpStatus.BAD_REQUEST, "INVALID_SUPPLY_WAREHOUSE", "담당 공급 창고가 올바르지 않습니다."),
     SUPPLY_WAREHOUSE_NOT_FOUND(HttpStatus.BAD_REQUEST, "SUPPLY_WAREHOUSE_NOT_FOUND", "담당 공급 창고를 찾을 수 없습니다."),
     SUPPLY_WAREHOUSE_INACTIVE(HttpStatus.CONFLICT, "SUPPLY_WAREHOUSE_INACTIVE", "담당 공급 창고가 비활성 상태입니다."),

@@ -11,14 +11,17 @@ import com.preber.erpinventory.global.security.ManagerRoles;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
+import com.preber.erpinventory.stock.api.dto.request.StockItemOptionSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockItemOptionPageResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.service.FieldOutboundService;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
+import com.preber.erpinventory.stock.application.service.StockItemOptionService;
 import com.preber.erpinventory.stock.application.service.StockService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -52,6 +55,7 @@ public class StockController {
     private final StockService stockService;
     private final StockAdjustmentService stockAdjustmentService;
     private final FieldOutboundService fieldOutboundService;
+    private final StockItemOptionService stockItemOptionService;
 
     @Operation(
             summary = "재고 목록 조회",
@@ -87,6 +91,55 @@ public class StockController {
             @ParameterObject @Valid @ModelAttribute StockSearchRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         return ErpResponse.ok(stockService.getStocks(request, AuthenticatedUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "창고별 부품 선택 목록 조회",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 창고 ID는 모든 역할에서 필수다. 본사는 활성 창고, 지점은 활성 소속 창고의 부품 후보를 조회한다
+                    - 지점 역할이 소속 외 창고를 지정하면 창고 존재 여부와 관계없이 403이다
+                    - 활성 부품의 기준 단가와 선택 창고의 현재고를 반환한다. 재고 행이 없는 부품은 stocked=false, 현재고 0이다
+                    - 부족(shortage)은 재고 행이 있는 부품의 현재고가 안전재고 미만일 때만 true다. 부족 필터와 부족 건수도 같은 기준이다
+                    - 재고 행이 있는 부품을 현재고/안전재고 비율로 정렬한다 (asc: 부족한 순, desc: 넉넉한 순)
+                    - 재고 행이 없는 부품은 현재고가 항상 0이고 부족이 아니므로 정렬 방향과 관계없이 맨 뒤에 둔다
+                    - 안전재고가 0인 부품은 비율을 계산할 수 없으므로 정렬 방향과 관계없이 재고 행 있음, 없음 묶음 각각의 마지막에 둔다
+                    - 비율이 같으면 부품 ID 오름차순으로 정렬한다
+                    - 검색 일치 건수와 부족 건수는 부족 필터와 페이지 조건에 관계없이 반환한다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 잘못된 입력 값 (창고 ID 누락, 검색어 길이, 분류 ID, 페이지 번호, 페이지 크기)
+                    - SORT_NOT_ALLOWED: 지원하지 않는 정렬 필드 또는 형식
+                    - ITEM_SEARCH_ROOT_NOT_TOP_LEVEL: 대분류 ID에 중분류를 지정
+                    - ITEM_SEARCH_CATEGORY_MISMATCH: 분류가 지정한 대분류에 속하지 않음
+                    """
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = """
+                    - ACCESS_DENIED: 허용 권한에 없는 역할
+                    - WAREHOUSE_ACCESS_DENIED: 지점 역할이 소속 외 창고를 지정
+                    """
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - WAREHOUSE_NOT_FOUND: 창고 없음 또는 비활성 창고
+                    - BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음
+                    - CATEGORY_NOT_FOUND: 대분류 또는 분류 없음
+                    """
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @AllRoles
+    @GetMapping("/item-options")
+    public ErpResponse<StockItemOptionPageResponse> searchItemOptions(
+            @ParameterObject @Valid @ModelAttribute StockItemOptionSearchRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(stockItemOptionService.search(request, AuthenticatedUser.from(jwt)));
     }
 
     @Operation(

@@ -19,7 +19,12 @@ public enum StockErrorCode implements ErrorCode {
     STOCK_ADJUSTMENT_NO_CHANGE(HttpStatus.CONFLICT, "STOCK_ADJUSTMENT_NO_CHANGE", "현재 재고와 같은 수량으로는 조정할 수 없습니다."),
     STOCK_VERSION_CONFLICT(HttpStatus.CONFLICT, "STOCK_VERSION_CONFLICT", "재고가 다른 요청으로 변경되었습니다. 현재 재고를 다시 조회해 주세요."),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", "같은 요청 키로 다른 내용의 요청이 이미 처리되었습니다."),
+
+    // Item
     ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ITEM_SERVICE_UNAVAILABLE", "부품 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND", "분류를 찾을 수 없습니다."),
+    ITEM_SEARCH_ROOT_NOT_TOP_LEVEL(HttpStatus.BAD_REQUEST, "ITEM_SEARCH_ROOT_NOT_TOP_LEVEL", "대분류 필터에는 최상위 분류만 지정할 수 있습니다."),
+    ITEM_SEARCH_CATEGORY_MISMATCH(HttpStatus.BAD_REQUEST, "ITEM_SEARCH_CATEGORY_MISMATCH", "선택한 분류가 대분류에 속하지 않습니다."),
 
     // FieldOutbound
     STOCK_INSUFFICIENT(HttpStatus.CONFLICT, "STOCK_INSUFFICIENT", "가용 재고가 부족합니다. 현재 재고를 다시 조회해 주세요."),

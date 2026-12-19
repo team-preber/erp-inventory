@@ -21,16 +21,20 @@ import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
+import com.preber.erpinventory.stock.api.dto.request.StockItemOptionSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundLineResponse;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockItemOptionPageResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockItemOptionResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.service.FieldOutboundService;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
+import com.preber.erpinventory.stock.application.service.StockItemOptionService;
 import com.preber.erpinventory.stock.application.service.StockService;
 import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
@@ -91,6 +95,9 @@ class StockControllerTest {
 
     @MockitoBean
     private FieldOutboundService fieldOutboundService;
+
+    @MockitoBean
+    private StockItemOptionService stockItemOptionService;
 
     private static StockSummaryResponse summary() {
         return new StockSummaryResponse(1001L, 214L, "ENG-OIL-0W20", "엔진오일 0W-20", 1L, "서울 창고", 245, 50,
@@ -211,6 +218,112 @@ class StockControllerTest {
                     .exchange();
 
             assertInvalidFields(result, List.of("keyword"));
+        }
+    }
+
+    @Nested
+    @DisplayName("창고별 부품 선택 목록 조회")
+    class SearchItemOptions {
+
+        @Test
+        @DisplayName("검색 조건과 인증 사용자를 서비스에 넘기고 페이지 필드와 필터 전 건수를 같은 높이에 펼쳐 반환한다")
+        void bindsConditionsAndReturnsFlatPageWithCounts() {
+            StockItemOptionResponse option = new StockItemOptionResponse(214L, "EN-FLT-001", "오일필터", 12L,
+                    List.of("엔진", "필터"), "EA", true, 3, 10, true, 8400);
+            given(stockItemOptionService.search(any(), any())).willReturn(new StockItemOptionPageResponse(
+                    PageResponse.from(new PageImpl<>(List.of(option), PageRequest.of(0, 1), 4)), 40, 4));
+
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks/item-options")
+                    .param("warehouseId", "1")
+                    .param("keyword", "  필터  ")
+                    .param("rootCategoryId", "10")
+                    .param("categoryId", "12")
+                    .param("shortageOnly", "true")
+                    .param("sort", "stockRatio,desc")
+                    .param("page", "0")
+                    .param("size", "1"))
+                    .exchange();
+
+            assertThat(result).hasStatusOk();
+            verify(stockItemOptionService).search(new StockItemOptionSearchRequest(
+                    1L, "필터", 10L, 12L, true, "stockRatio,desc", 0, 1), ADMIN);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].itemId").isEqualTo(214);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].categoryId").isEqualTo(12);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].stocked").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].currentQuantity").isEqualTo(3);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].safetyQuantity").isEqualTo(10);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].shortage").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].unitPrice").isEqualTo(8400);
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(0);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.totalPages").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.hasNext").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.matchedCount").isEqualTo(40);
+            assertThat(result).bodyJson().extractingPath("$.data.shortageCount").isEqualTo(4);
+        }
+
+        @Test
+        @DisplayName("창고 ID가 없으면 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsMissingWarehouseId() {
+            MvcTestResult result = get("/api/v1/stocks/item-options");
+
+            assertInvalidFields(result, List.of("warehouseId"));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @ParameterizedTest(name = "{0}={1}")
+        @CsvSource({
+                "warehouseId, 0",
+                "rootCategoryId, 0",
+                "categoryId, -1",
+                "shortageOnly, maybe",
+                "page, -1",
+                "size, 0",
+                "size, 51"
+        })
+        @DisplayName("검색 조건이 범위를 벗어나면 해당 필드로 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsInvalidCondition(String name, String value) {
+            MockMvcRequestBuilder request = mvc.get().uri("/api/v1/stocks/item-options").param(name, value);
+            if (!name.equals("warehouseId")) {
+                request.param("warehouseId", "1");
+            }
+
+            MvcTestResult result = authorized(request).exchange();
+
+            assertInvalidFields(result, List.of(name));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "keyword, 101",
+                "sort, 51"
+        })
+        @DisplayName("검색어와 정렬 조건이 길이 상한을 넘으면 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsTooLongText(String name, int length) {
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks/item-options")
+                    .param("warehouseId", "1").param(name, "a".repeat(length)))
+                    .exchange();
+
+            assertInvalidFields(result, List.of(name));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @Test
+        @DisplayName("지점 역할이 소속 외 창고를 지정하면 403 WAREHOUSE_ACCESS_DENIED로 응답한다")
+        void rejectsOtherBranchWarehouse() {
+            given(stockItemOptionService.search(any(), any()))
+                    .willThrow(new WarehouseException(WarehouseErrorCode.WAREHOUSE_ACCESS_DENIED));
+
+            MvcTestResult result = mvc.get().uri("/api/v1/stocks/item-options").param("warehouseId", "1")
+                    .with(jwt()
+                            .jwt(token -> token.subject("9").claim("role", "BRANCH_STAFF").claim("warehouseId", 20))
+                            .authorities(new SimpleGrantedAuthority("ROLE_BRANCH_STAFF")))
+                    .exchange();
+
+            assertError(result, HttpStatus.FORBIDDEN, "WAREHOUSE_ACCESS_DENIED");
+            verify(stockItemOptionService).search(any(), eq(new AuthenticatedUser(9L, Role.BRANCH_STAFF, 20L)));
         }
     }
 
