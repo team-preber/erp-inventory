@@ -41,7 +41,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "재고", description = "창고별 부품 재고 조회, 조정, 현장 출고 API")
 @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: 토큰 없음, 만료, 위조")
-@ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
 @RestController
 @RequestMapping("/api/v1/stocks")
 @RequiredArgsConstructor
@@ -73,6 +72,7 @@ public class StockController {
                     - SORT_NOT_ALLOWED: 지원하지 않는 정렬 필드 또는 형식
                     """
     )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = """
@@ -99,6 +99,7 @@ public class StockController {
                     """
     )
     @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = "BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음"
@@ -126,6 +127,7 @@ public class StockController {
             responseCode = "400",
             description = "INVALID_INPUT_VALUE: 부품 ID가 숫자가 아니거나 양수가 아님"
     )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = """
@@ -159,6 +161,7 @@ public class StockController {
             responseCode = "400",
             description = "INVALID_INPUT_VALUE: 잘못된 입력 값 (부품 ID, 창고 ID 누락 또는 양수가 아님)"
     )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = """
@@ -195,6 +198,7 @@ public class StockController {
                     - STOCK_QUANTITY_OUT_OF_RANGE: 조정 후 재고가 음수이거나 범위를 넘음
                     """
     )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = """
@@ -247,6 +251,7 @@ public class StockController {
                     - FIELD_OUTBOUND_ITEM_DUPLICATED: 같은 부품이 여러 줄에 있음
                     """
     )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
     @ApiResponse(
             responseCode = "404",
             description = """
