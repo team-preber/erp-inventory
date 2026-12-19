@@ -38,6 +38,29 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     @Query(value = "SELECT nextval('stock_adjustment_number_seq')", nativeQuery = true)
     long nextAdjustmentNumberSequence();
 
+    // 현장 출고 작업 번호(WO-YYYY-NNNN) 일련번호. 롤백돼도 되돌리지 않으므로 결번이 생길 수 있다.
+    @Query(value = "SELECT nextval('field_outbound_number_seq')", nativeQuery = true)
+    long nextFieldOutboundNumberSequence();
+
+    boolean existsByIdempotencyKey(String idempotencyKey);
+
+    // 멱등 키가 패턴에 맞는 현장 출고 원장. 패턴은 접두어의 LIKE 특수 문자(%, _, !)를 '!'로 이스케이프하고 끝에 %를 붙인다.
+    @Query("""
+            SELECT m FROM StockMovement m
+            JOIN FETCH m.stock s
+            JOIN FETCH s.warehouse
+            WHERE m.referenceType = FIELD_OUTBOUND
+              AND m.idempotencyKey LIKE :keyPattern ESCAPE '!'
+            """)
+    List<StockMovement> findFieldOutboundMovementsByKeyPrefix(@Param("keyPattern") String keyPattern);
+
+    // 같은 사용자의 같은 멱등 키 요청을 트랜잭션이 끝날 때까지 직렬화한다. 처음 요청은 원장이 없어 잠글 행이 없으므로 advisory lock을 쓴다.
+    @Query(value = """
+            SELECT 1 FROM pg_advisory_xact_lock(
+                hashtextextended('FIELD_OUTBOUND:' || CAST(:actorUserId AS text) || ':' || CAST(:idempotencyKey AS text), 0))
+            """, nativeQuery = true)
+    Integer lockFieldOutbound(@Param("actorUserId") Long actorUserId, @Param("idempotencyKey") String idempotencyKey);
+
     // 구매 주문 입고 원장. 주문당 한 번 반영하므로 라인마다 최대 한 건이다.
     @Query("""
             SELECT m FROM StockMovement m

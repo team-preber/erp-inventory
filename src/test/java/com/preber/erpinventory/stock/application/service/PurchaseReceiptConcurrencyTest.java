@@ -118,7 +118,7 @@ class PurchaseReceiptConcurrencyTest {
     }
 
     private static ItemResponse item(long id) {
-        return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 10, true);
+        return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 10, null, true);
     }
 
     private PurchaseReceiptRequest receipt() {

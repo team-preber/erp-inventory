@@ -40,7 +40,7 @@ class StockItemReaderTest {
     private StockItemReader stockItemReader;
 
     private static ItemResponse item(long id) {
-        return new ItemResponse(id, "SKU-" + id, "부품" + id, List.of("엔진"), null, "EA", 10, true);
+        return new ItemResponse(id, "SKU-" + id, "부품" + id, List.of("엔진"), null, "EA", 10, null, true);
     }
 
     private static ErpResponse<List<ItemResponse>> found(List<Long> ids) {

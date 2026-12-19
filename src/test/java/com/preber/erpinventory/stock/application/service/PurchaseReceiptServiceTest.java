@@ -98,7 +98,7 @@ class PurchaseReceiptServiceTest {
     }
 
     private static ItemResponse item(long id, boolean active) {
-        return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 10, active);
+        return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 10, null, active);
     }
 
     private void givenItems(List<ItemResponse> items) {

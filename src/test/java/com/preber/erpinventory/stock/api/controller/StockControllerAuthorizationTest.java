@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
+import com.preber.erpinventory.stock.application.service.FieldOutboundService;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
 import com.preber.erpinventory.stock.application.service.StockService;
 import java.util.Arrays;
@@ -39,10 +40,16 @@ class StockControllerAuthorizationTest {
 
     private static final Set<String> ALL = Set.of("ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF");
     private static final Set<String> MANAGER = Set.of("ADMIN", "HQ_MANAGER");
+    private static final Set<String> BRANCH = Set.of("BRANCH_MANAGER", "BRANCH_STAFF");
 
     private static final String ADJUSTMENT_BODY = """
             {"itemId": 214, "warehouseId": 1, "adjustmentType": "INCREASE", "quantity": 50,
              "reason": "MISSING_RECEIPT", "memo": null, "version": 3}
+            """;
+
+    private static final String FIELD_OUTBOUND_BODY = """
+            {"reason": "REPAIR", "memo": null,
+             "lines": [{"itemId": 214, "quantity": 2, "inputMethod": "BARCODE_SCAN"}]}
             """;
 
     @Autowired
@@ -53,6 +60,9 @@ class StockControllerAuthorizationTest {
 
     @MockitoBean
     private StockAdjustmentService stockAdjustmentService;
+
+    @MockitoBean
+    private FieldOutboundService fieldOutboundService;
 
     /** 명세의 API별 허용 권한. 요청은 검증을 통과하는 값이라 권한 검사 결과만 응답에 드러난다. */
     private record Endpoint(String name, HttpMethod method, String uri, String body, Set<String> allowedRoles) {
@@ -70,6 +80,7 @@ class StockControllerAuthorizationTest {
             new Endpoint("IV-04 부품, 창고 현재고 조회", HttpMethod.GET,
                     "/api/v1/stocks/current-quantity?itemId=214&warehouseId=1", null, ALL),
             new Endpoint("IV-05 재고 조정", HttpMethod.POST, "/api/v1/stocks/adjustments", ADJUSTMENT_BODY, MANAGER),
+            new Endpoint("IV-10 현장 출고 등록", HttpMethod.POST, "/api/v1/stocks/field-outbounds", FIELD_OUTBOUND_BODY, BRANCH),
     };
 
     static Stream<Arguments> endpointsAndRoles() {
@@ -100,7 +111,7 @@ class StockControllerAuthorizationTest {
         }
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
-        verifyNoInteractions(stockService, stockAdjustmentService);
+        verifyNoInteractions(stockService, stockAdjustmentService, fieldOutboundService);
     }
 
     @Test
