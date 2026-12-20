@@ -5,6 +5,7 @@ import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.Comparator;
 
 @Schema(description = "재고 요약 (창고별 부품 재고 한 행)")
 public record StockSummaryResponse(
@@ -53,6 +54,21 @@ public record StockSummaryResponse(
                 safetyQuantity,
                 StockStatus.of(stock.currentQuantity(), safetyQuantity),
                 stock.lastAdjustedAt());
+    }
+
+    // 부족 우선 정렬(IV-01 shortagePriority). 상태 순서(없음, 부족, 정상, 과잉) 다음 현재고/안전재고 비율 오름차순이다.
+    // 안전재고 0은 비율이 없어 같은 상태의 뒤다. 재고 목록과 지점 대시보드 부족 재고가 같은 순서를 쓰도록 여기에 둔다.
+    // 동률 정렬은 포함하지 않으므로 쓰는 쪽에서 재고 ID 등으로 이어 정렬한다.
+    public static Comparator<StockSummaryResponse> shortagePriority() {
+        return Comparator.comparing(StockSummaryResponse::status)
+                .thenComparingDouble(StockSummaryResponse::safetyRatio);
+    }
+
+    private static double safetyRatio(StockSummaryResponse stock) {
+        if (stock.safetyQuantity() == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return (double) stock.currentQuantity() / stock.safetyQuantity();
     }
 
     public static StockSummaryResponse of(Stock stock, ItemResponse item, Instant lastAdjustedAt) {
