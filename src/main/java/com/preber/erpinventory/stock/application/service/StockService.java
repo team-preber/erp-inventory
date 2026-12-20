@@ -92,7 +92,7 @@ public class StockService {
         List<StockSummaryResponse> stocks = rows.stream()
                 .filter(row -> matchesKeyword(row.itemSku(), items.get(row.itemId()), keyword))
                 .map(row -> StockSummaryResponse.of(row, items.get(row.itemId())))
-                .filter(stock -> matchesStatus(stock.status(), request.status()))
+                .filter(stock -> matchesStatus(stock, request.status()))
                 .sorted(orderOf(sort))
                 .toList();
 
@@ -119,8 +119,8 @@ public class StockService {
                 .filter(itemId -> items.containsKey(itemId) && items.get(itemId).active())
                 .count();
 
-        // 부족과 품절은 창고별 재고 행을 각각 센다. 현재고 0인 무재고 행도 부족에 포함한다.
-        long lowStockCount = stocks.stream().filter(stock -> stock.status().isShortage()).count();
+        // 부족과 품절은 창고별 재고 행을 각각 센다. 부족은 현재고가 안전재고 미만인 행이라 안전재고가 있는 무재고 행도 포함한다.
+        long lowStockCount = stocks.stream().filter(StockService::isShortage).count();
         long outOfStockCount = stocks.stream().filter(stock -> stock.status() == StockStatus.OUT_OF_STOCK).count();
 
         return StockOverviewResponse.of(totalSkuCount, lowStockCount, outOfStockCount,
@@ -228,12 +228,16 @@ public class StockService {
         return Comparator.comparing(key, Comparator.nullsLast(ascending ? order : order.reversed()));
     }
 
-    // 부족(LOW) 필터는 무재고도 함께 돌려준다. 나머지 상태는 같은 상태만 남긴다.
-    private static boolean matchesStatus(StockStatus status, StockStatus filter) {
+    // 부족(LOW) 필터는 현재고가 안전재고 미만인 행을 돌려줘 안전재고가 있는 무재고도 포함한다. 나머지 상태는 같은 상태만 남긴다.
+    private static boolean matchesStatus(StockSummaryResponse stock, StockStatus filter) {
         if (filter == null) {
             return true;
         }
-        return filter == StockStatus.LOW ? status.isShortage() : status == filter;
+        return filter == StockStatus.LOW ? isShortage(stock) : stock.status() == filter;
+    }
+
+    private static boolean isShortage(StockSummaryResponse stock) {
+        return StockStatus.isShortage(stock.currentQuantity(), stock.safetyQuantity());
     }
 
     // 부족 우선: 상태 순서(없음, 부족, 정상, 과잉) 다음 현재고/안전재고 비율 오름차순. 안전재고 0은 비율이 없어 같은 상태의 뒤다.

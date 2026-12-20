@@ -23,8 +23,8 @@ public enum StockStatus {
         return NORMAL;
     }
 
-    // 부족 집계와 부족 필터는 현재고 0인 무재고도 부족으로 본다. 상태 뱃지는 없음과 부족을 나눈다.
-    public boolean isShortage() {
-        return this == LOW || this == OUT_OF_STOCK;
+    // 부족 집계와 부족 필터의 기준. 상태 뱃지와 달리 현재고 0도 안전재고 미만이면 부족이고, 안전재고가 0이면 부족이 아니다.
+    public static boolean isShortage(long currentQuantity, long safetyQuantity) {
+        return currentQuantity < safetyQuantity;
     }
 }

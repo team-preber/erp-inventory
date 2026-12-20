@@ -162,13 +162,29 @@ class StockServiceTest {
         }
 
         @Test
-        @DisplayName("부족 조건은 현재고 0인 무재고도 함께 돌려주고 상태는 각각 부족과 없음이다")
+        @DisplayName("부족 조건은 현재고가 안전재고 미만인 무재고도 함께 돌려주고 상태는 각각 부족과 없음이다")
         void lowStatusFilterIncludesOutOfStock() {
             PageResponse<StockSummaryResponse> page = getStocks(search(null, StockStatus.LOW, null, null, null));
 
             assertThat(page.getContent()).extracting(StockSummaryResponse::id).containsExactly(2L, 1L);
             assertThat(page.getContent()).extracting(StockSummaryResponse::status)
                     .containsExactly(StockStatus.LOW, StockStatus.OUT_OF_STOCK);
+        }
+
+        @Test
+        @DisplayName("부족 조건은 안전재고가 0인 무재고를 돌려주지 않는다")
+        void lowStatusFilterExcludesOutOfStockWithoutSafetyQuantity() {
+            given(stockRepository.findActiveWarehouseRows(null, null)).willReturn(List.of(
+                    row(1, 10, "ENG-OIL-01", 1, "서울 창고", 0, null),
+                    row(2, 13, "NO-SAFETY-01", 1, "서울 창고", 0, null)));
+            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of(
+                    10L, item(10, "ENG-OIL-01", "엔진오일", 50, true),
+                    13L, item(13, "NO-SAFETY-01", "안전재고 없음", 0, true)));
+
+            PageResponse<StockSummaryResponse> page = stockService.getStocks(
+                    search(null, StockStatus.LOW, null, null, null), ADMIN);
+
+            assertThat(page.getContent()).extracting(StockSummaryResponse::id).containsExactly(1L);
         }
 
         static Stream<Arguments> sortCases() {
@@ -355,23 +371,26 @@ class StockServiceTest {
     }
 
     @Test
-    @DisplayName("현황은 활성 부품 종류, 무재고를 포함한 부족, 무재고 행 수와 오늘 포함 최근 7일 조정 건수를 센다")
+    @DisplayName("현황은 활성 부품 종류, 현재고가 안전재고 미만인 부족, 무재고 행 수와 오늘 포함 최근 7일 조정 건수를 센다")
     void getOverview() {
         given(stockRepository.findActiveWarehouseRows(20L, null)).willReturn(List.of(
                 row(1, 10, "A", 20, "강남지점", 0, null),
                 row(2, 11, "B", 20, "강남지점", 10, null),
                 row(3, 12, "C", 20, "강남지점", 10, null),
-                row(4, 13, "D", 20, "강남지점", 100, null)));
+                row(4, 13, "D", 20, "강남지점", 100, null),
+                row(5, 14, "E", 20, "강남지점", 0, null)));
         given(stockItemReader.readItems(anyCollection())).willReturn(Map.of(
                 10L, item(10, "A", "A", 5, true),
                 11L, item(11, "B", "B", 50, true),
                 12L, item(12, "C", "C", 50, false),
-                13L, item(13, "D", "D", 50, true)));
+                13L, item(13, "D", "D", 50, true),
+                14L, item(14, "E", "E", 0, true)));
         given(stockMovementRepository.countMatching(any())).willReturn(3L);
 
         StockOverviewResponse overview = stockService.getOverview(BRANCH_MANAGER);
 
-        assertThat(overview).isEqualTo(new StockOverviewResponse(3, 3, 1, 3));
+        // 부족: A(0 < 5), B, C. 안전재고 0인 E는 무재고에만 센다.
+        assertThat(overview).isEqualTo(new StockOverviewResponse(4, 3, 2, 3));
         ArgumentCaptor<StockMovementSearchCondition> condition = ArgumentCaptor.forClass(StockMovementSearchCondition.class);
         verify(stockMovementRepository).countMatching(condition.capture());
         assertThat(condition.getValue()).isEqualTo(new StockMovementSearchCondition(

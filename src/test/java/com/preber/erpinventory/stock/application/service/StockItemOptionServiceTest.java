@@ -108,8 +108,8 @@ class StockItemOptionServiceTest {
     }
 
     @Test
-    @DisplayName("재고 행이 있고 현재고가 0이면 안전재고가 0이어도 부족으로 센다")
-    void countsEmptyStockRowAsShortageEvenWithoutSafetyQuantity() {
+    @DisplayName("안전재고가 0이면 재고 행의 현재고가 0이어도 부족으로 세지 않는다")
+    void doesNotCountShortageWithoutSafetyQuantity() {
         givenActiveWarehouse();
         given(stockItemReader.searchActiveItems(null, null, null))
                 .willReturn(List.of(item(1L, 0), item(2L, 0)));
@@ -118,11 +118,8 @@ class StockItemOptionServiceTest {
 
         StockItemOptionPageResponse result = service.search(request(null), BRANCH);
 
-        assertThat(result.page().getContent())
-                .filteredOn(StockItemOptionResponse::shortage)
-                .extracting(StockItemOptionResponse::itemId)
-                .containsExactly(1L);
-        assertThat(result.shortageCount()).isEqualTo(1);
+        assertThat(result.page().getContent()).noneMatch(StockItemOptionResponse::shortage);
+        assertThat(result.shortageCount()).isZero();
     }
 
     @Test

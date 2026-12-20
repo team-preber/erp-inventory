@@ -25,15 +25,16 @@ class StockStatusTest {
         assertThat(StockStatus.of(current, safety)).isEqualTo(expected);
     }
 
-    @ParameterizedTest(name = "{0} -> {1}")
+    @ParameterizedTest(name = "현재고 {0}, 안전재고 {1} -> {2}")
     @CsvSource({
-            "OUT_OF_STOCK, true",
-            "LOW, true",
-            "NORMAL, false",
-            "OVERSTOCK, false"
+            "0, 10, true",
+            "9, 10, true",
+            "10, 10, false",
+            "0, 0, false",
+            "50, 0, false"
     })
-    @DisplayName("없음과 부족은 부족 집계에 포함한다")
-    void decidesShortage(StockStatus status, boolean expected) {
-        assertThat(status.isShortage()).isEqualTo(expected);
+    @DisplayName("부족은 현재고가 안전재고 미만일 때다. 현재고 0도 포함하고 안전재고 0이면 부족이 아니다")
+    void decidesShortage(long current, long safety, boolean expected) {
+        assertThat(StockStatus.isShortage(current, safety)).isEqualTo(expected);
     }
 }
