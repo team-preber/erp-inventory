@@ -48,6 +48,7 @@ class SalesOrderStockInternalControllerTest {
 
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
     private static final String SHIPMENT_URI = "/internal/v1/stock-movements/sales-order-shipments";
+    private static final String RECEIPT_URI = "/internal/v1/stock-movements/sales-order-receipts";
     private static final String BODY = """
             {"salesOrderId":31,"orderNumber":"SO-2026-0001","warehouseId":1,"actorUserId":7,"memo":null,
              "lines":[{"lineNumber":1,"itemId":214,"quantity":20},{"lineNumber":2,"itemId":215,"quantity":5}]}
@@ -174,6 +175,66 @@ class SalesOrderStockInternalControllerTest {
                     .contentType(MediaType.APPLICATION_JSON).content(BODY).exchange();
 
             assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+            verifyNoInteractions(salesOrderStockService);
+        }
+    }
+
+    @Nested
+    @DisplayName("판매 주문 입고")
+    class Receive {
+
+        private static final String RECEIPT_BODY = """
+                {"salesOrderId":31,"orderNumber":"SO-2026-0001","warehouseId":3,"actorUserId":9,"memo":"박스 1개 파손",
+                 "lines":[{"lineNumber":1,"itemId":214,"quantity":20}]}
+                """;
+
+        @Test
+        @DisplayName("도착 메모를 포함한 요청 본문을 서비스에 넘기고 200으로 라인별 재고 변화를 반환한다")
+        void returnsReceipt() {
+            given(salesOrderStockService.receive(any())).willReturn(response(20));
+
+            MvcTestResult result = post(RECEIPT_URI, RECEIPT_BODY, TOKENS.validToken("BRANCH_STAFF"));
+
+            assertThat(result).hasStatus(HttpStatus.OK);
+            assertThat(result).bodyJson().extractingPath("$.data.movements[0].deltaQuantity").isEqualTo(20);
+            assertThat(result).bodyJson().extractingPath("$.data.movements[0].newQuantity").isEqualTo(140);
+            verify(salesOrderStockService).receive(new SalesOrderStockRequest(31L, "SO-2026-0001", 3L, 9L,
+                    "박스 1개 파손", List.of(new SalesOrderStockLineRequest(1, 214L, 20L))));
+        }
+
+        @Test
+        @DisplayName("도착 메모가 500자를 넘으면 400 INVALID_INPUT_VALUE이며 서비스를 호출하지 않는다")
+        void rejectsLongMemo() {
+            String body = RECEIPT_BODY.replace("박스 1개 파손", "가".repeat(501));
+
+            MvcTestResult result = post(RECEIPT_URI, body, TOKENS.validToken("BRANCH_MANAGER"));
+
+            assertError(result, HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("memo");
+            verifyNoInteractions(salesOrderStockService);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "SALES_ORDER_LINE_DUPLICATED, 400",
+                "STOCK_QUANTITY_OUT_OF_RANGE, 400",
+                "STOCK_ITEM_NOT_FOUND, 404",
+                "STOCK_WAREHOUSE_INACTIVE, 409",
+                "SALES_ORDER_STOCK_MISMATCH, 409",
+                "ITEM_SERVICE_UNAVAILABLE, 503"
+        })
+        @DisplayName("서비스 오류를 상태 코드와 오류 코드로 변환한다")
+        void convertsServiceErrors(StockErrorCode errorCode, int status) {
+            given(salesOrderStockService.receive(any())).willThrow(new StockException(errorCode));
+
+            assertError(post(RECEIPT_URI, RECEIPT_BODY, TOKENS.validToken("ADMIN")),
+                    HttpStatus.valueOf(status), errorCode.name());
+        }
+
+        @Test
+        @DisplayName("명세에 없는 역할의 토큰은 403 ACCESS_DENIED이며 서비스를 호출하지 않는다")
+        void rejectsUnknownRole() {
+            assertError(post(RECEIPT_URI, RECEIPT_BODY, TOKENS.validToken("GUEST")), HttpStatus.FORBIDDEN, "ACCESS_DENIED");
             verifyNoInteractions(salesOrderStockService);
         }
     }

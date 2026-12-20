@@ -65,4 +65,49 @@ public class SalesOrderStockInternalController {
     public ErpResponse<SalesOrderStockResponse> ship(@Valid @RequestBody SalesOrderStockRequest request) {
         return ErpResponse.ok(salesOrderStockService.ship(request));
     }
+
+    @Operation(
+            summary = "판매 주문 입고 재고 반영",
+            description = """
+                    - 호출 서비스: Sales (SO-08 판매 주문 도착 확인)
+                    - 인증: 호출 서비스가 전달한 사용자 액세스 토큰
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF, BRANCH_MANAGER, BRANCH_STAFF
+                    - 주문의 모든 라인 수량을 지점 창고 재고에 한 번에 더하고 라인마다 INBOUND 원장을 남긴다. 부분 입고는 없다
+                    - memo는 도착 메모로 원장에 남긴다
+                    - 재고 행이 없는 부품은 새로 만든다. 비활성 부품도 반영한다
+                    - 출고 원장과 대조하지 않는다. 출고 뒤에만 도착 확인할 수 있다는 순서는 Sales가 주문 상태로 보장한다
+                    - 주문 ID마다 한 번만 입고한다. 결과가 불분명하면 같은 본문으로 다시 보내면 되고, Idempotency-Key 헤더는 받지 않는다
+                    - 이미 입고된 주문에 같은 내용을 보내면 재고를 다시 바꾸지 않고 처음 반영한 결과를 반환한다
+                    - 이미 입고된 주문에 다른 내용을 보내면 409다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "반영 성공 또는 이미 반영된 같은 요청")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 잘못된 입력 값 (필수 값 누락, 양수가 아닌 ID나 수량, 라인 없음이나 상한 초과, 길이 초과)
+                    - SALES_ORDER_LINE_DUPLICATED: 라인 번호나 부품 중복
+                    - STOCK_QUANTITY_OUT_OF_RANGE: 반영 후 재고가 허용 범위를 벗어남
+                    """
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = """
+                    - WAREHOUSE_NOT_FOUND: 해당 ID의 창고 없음
+                    - STOCK_ITEM_NOT_FOUND: Item 서비스에 없는 부품
+                    """
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = """
+                    - STOCK_WAREHOUSE_INACTIVE: 비활성 창고
+                    - SALES_ORDER_STOCK_MISMATCH: 이미 입고된 주문과 내용이 다름 (일부 라인만 있는 원장 포함)
+                    """
+    )
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 없음")
+    @AllRoles
+    @PostMapping("/sales-order-receipts")
+    public ErpResponse<SalesOrderStockResponse> receive(@Valid @RequestBody SalesOrderStockRequest request) {
+        return ErpResponse.ok(salesOrderStockService.receive(request));
+    }
 }
