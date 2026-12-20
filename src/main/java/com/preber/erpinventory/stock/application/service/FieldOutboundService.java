@@ -48,7 +48,6 @@ public class FieldOutboundService {
     private static final String IDEMPOTENCY_KEY_PREFIX = "FO:";
     private static final String IDEMPOTENCY_KEY_UNIQUE_CONSTRAINT = "uk_stock_movements_idempotency_key";
     private static final char LIKE_ESCAPE = '!';
-    private static final String INSUFFICIENT_REASON = "가용 재고 %d개보다 많이 출고할 수 없습니다.";
 
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
@@ -174,8 +173,7 @@ public class FieldOutboundService {
             Stock stock = stocks.get(line.itemId());
             long available = stock == null ? 0 : stock.getAvailableQuantity();
             if (line.quantity() > available) {
-                errors.add(new FieldErrorResponse("lines[" + index + "].quantity",
-                        String.format(Locale.ROOT, INSUFFICIENT_REASON, available)));
+                errors.add(InsufficientStockException.lineError(index, available));
             }
         }
         if (!errors.isEmpty()) {
