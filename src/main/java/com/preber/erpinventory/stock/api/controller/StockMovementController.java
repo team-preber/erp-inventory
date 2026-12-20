@@ -79,7 +79,6 @@ public class StockMovementController {
                     - 본사 역할은 전사, 지점 역할은 소속 지점 창고의 이력만 조회한다
                     - 단가가 없거나 BRANCH_STAFF인 경우 unitPrice, totalAmount 키를 생략한다
                     - 금액 외에 유형에 해당하지 않는 필드는 null로 반환한다
-                    - actorEmployeeNumber, actorName은 사용자 조회 연동 전까지 null이다
                     """
     )
     @ApiResponse(responseCode = "200", description = "조회 성공")
@@ -94,7 +93,13 @@ public class StockMovementController {
                     - BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음
                     """
     )
-    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @ApiResponse(
+            responseCode = "503",
+            description = """
+                    - ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패
+                    - USER_SERVICE_UNAVAILABLE: User 서비스 응답 실패
+                    """
+    )
     @AllRoles
     @GetMapping("/{movementId}")
     public ErpResponse<StockMovementResponse> getMovement(

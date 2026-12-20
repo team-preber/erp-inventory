@@ -11,6 +11,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.repository.StockItemSkuQueryDto;
@@ -21,6 +22,7 @@ import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
+import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
 import java.text.Collator;
 import java.time.Clock;
 import java.time.Instant;
@@ -57,6 +59,7 @@ public class StockMovementService {
     private final StockMovementRepository stockMovementRepository;
     private final StockRepository stockRepository;
     private final StockItemReader stockItemReader;
+    private final StockActorReader stockActorReader;
     private final Clock clock;
 
     public PageResponse<StockMovementSummaryResponse> getMovements(StockMovementSearchRequest request,
@@ -133,7 +136,8 @@ public class StockMovementService {
                 .orElseThrow(() -> new StockException(StockErrorCode.STOCK_MOVEMENT_NOT_FOUND));
         Long itemId = movement.getStock().getItemId();
         ItemResponse item = stockItemReader.readItems(List.of(itemId)).get(itemId);
-        return StockMovementResponse.of(movement, item, !user.branchStaff());
+        UserResponse actor = stockActorReader.readActor(movement.getActorUserId());
+        return StockMovementResponse.of(movement, item, actor, !user.branchStaff());
     }
 
     // 정렬을 생략하면 기록 시각 내림차순이다.
