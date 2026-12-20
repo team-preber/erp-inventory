@@ -108,6 +108,21 @@ class StockItemOptionServiceTest {
     }
 
     @Test
+    @DisplayName("안전재고가 0이면 재고 행의 현재고가 0이어도 부족으로 세지 않는다")
+    void doesNotCountShortageWithoutSafetyQuantity() {
+        givenActiveWarehouse();
+        given(stockItemReader.searchActiveItems(null, null, null))
+                .willReturn(List.of(item(1L, 0), item(2L, 0)));
+        given(stockRepository.findAllByWarehouse_Id(WAREHOUSE_ID))
+                .willReturn(List.of(stockOf(1L, 0), stockOf(2L, 5)));
+
+        StockItemOptionPageResponse result = service.search(request(null), BRANCH);
+
+        assertThat(result.page().getContent()).noneMatch(StockItemOptionResponse::shortage);
+        assertThat(result.shortageCount()).isZero();
+    }
+
+    @Test
     @DisplayName("지점 소속 밖 창고는 조회 전에 403으로 거부한다")
     void rejectsOtherWarehouseBeforeLookup() {
         StockItemOptionSearchRequest request = new StockItemOptionSearchRequest(

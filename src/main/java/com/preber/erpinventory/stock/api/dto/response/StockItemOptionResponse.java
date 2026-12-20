@@ -40,12 +40,12 @@ public record StockItemOptionResponse(
         long unitPrice
 ) {
 
-    // 재고 행이 없는 부품은 현재고 0이지만, 창고가 다루지 않는 부품이므로 부족으로 보지 않는다.
+    // 부족은 재고 목록과 같은 기준이다. 재고 행이 없는 부품은 현재고 0이지만, 창고가 다루지 않는 부품이므로 부족으로 보지 않는다.
     public static StockItemOptionResponse of(ItemInternalSearchResponse item, Long currentQuantity) {
         boolean stocked = currentQuantity != null;
         long quantity = stocked ? currentQuantity : 0L;
         return new StockItemOptionResponse(item.id(), item.sku(), item.name(), item.categoryId(),
                 item.categoryPath(), item.unit(), stocked, quantity, item.safetyQuantity(),
-                stocked && quantity < item.safetyQuantity(), item.unitPrice());
+                stocked && StockStatus.isShortage(quantity, item.safetyQuantity()), item.unitPrice());
     }
 }
