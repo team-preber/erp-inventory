@@ -31,7 +31,7 @@ import org.springframework.transaction.TransactionException;
 /**
  * 본사 대시보드 KPI를 모은다. 집계 규칙은 각 서비스의 기존 API를 그대로 쓰고 여기서는 응답을 펼치기만 한다.
  * 한 서비스가 실패해도 나머지 KPI는 보여 주도록 실패한 서비스의 값만 null로 두고, 모두 실패하면 503이다.
- * 원격 호출 동안 DB 커넥션을 잡지 않도록 트랜잭션을 열지 않는다. 재고 현황은 StockService가 자기 트랜잭션에서 읽는다.
+ * 이 서비스는 트랜잭션을 열지 않는다. 재고 현황은 IV-02와 같은 StockService 트랜잭션에서 읽으며, 그 안에서 Item을 호출하는 동안 커넥션을 쓴다.
  */
 @Slf4j
 @Service
