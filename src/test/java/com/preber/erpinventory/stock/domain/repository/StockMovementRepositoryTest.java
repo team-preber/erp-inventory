@@ -640,5 +640,16 @@ class StockMovementRepositoryTest {
             assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO))
                     .containsExactly(new OrderMovementQueryDto(StockMovementType.INBOUND, 401L, FROM));
         }
+
+        @Test
+        @DisplayName("주문의 최초 원장 시각이 기간 시작 전이면 이후 원장도 집계하지 않는다")
+        void excludesOrdersStartedBeforePeriod() {
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 501L, 1, 1),
+                    FROM.minusNanos(1_000));
+            save(orderLine(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 501L, 2, 1),
+                    FROM.plusNanos(1_000));
+
+            assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO)).isEmpty();
+        }
     }
 }

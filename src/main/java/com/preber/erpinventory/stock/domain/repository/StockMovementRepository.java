@@ -35,6 +35,7 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     Instant findLastAdjustedAt(@Param("stockId") Long stockId);
 
     // 활성 본사 창고의 PO 입고, SO 출고를 주문 단위로 묶는다. JPQL에는 시간대 변환이 없어 서울 날짜별 집계는 호출하는 쪽이 한다.
+    // 라인마다 저장 시각이 조금씩 달라 기간 시작 전에 첫 라인이 있는 주문은 기간 안 라인이 있어도 뺀다.
     @Query("""
             SELECT m.movementType, m.referenceId, MIN(m.createdAt) FROM StockMovement m
             JOIN m.stock s
@@ -46,6 +47,12 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
                 OR (m.movementType = OUTBOUND AND m.referenceType = SALES_ORDER))
               AND m.createdAt >= :from
               AND m.createdAt < :to
+              AND NOT EXISTS (
+                  SELECT 1 FROM StockMovement e
+                  WHERE e.referenceType = m.referenceType
+                    AND e.referenceId = m.referenceId
+                    AND e.movementType = m.movementType
+                    AND e.createdAt < :from)
             GROUP BY m.movementType, m.referenceId
             """)
     List<OrderMovementQueryDto> findHqOrderMovements(@Param("from") Instant from, @Param("to") Instant to);
