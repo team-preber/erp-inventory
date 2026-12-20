@@ -26,6 +26,9 @@ public enum StockErrorCode implements ErrorCode {
     ITEM_SEARCH_ROOT_NOT_TOP_LEVEL(HttpStatus.BAD_REQUEST, "ITEM_SEARCH_ROOT_NOT_TOP_LEVEL", "대분류 필터에는 최상위 분류만 지정할 수 있습니다."),
     ITEM_SEARCH_CATEGORY_MISMATCH(HttpStatus.BAD_REQUEST, "ITEM_SEARCH_CATEGORY_MISMATCH", "선택한 분류가 대분류에 속하지 않습니다."),
 
+    // User
+    USER_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "USER_SERVICE_UNAVAILABLE", "처리자 정보를 확인할 수 없어 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
     // FieldOutbound
     STOCK_INSUFFICIENT(HttpStatus.CONFLICT, "STOCK_INSUFFICIENT", "가용 재고가 부족합니다. 현재 재고를 다시 조회해 주세요."),
     FIELD_OUTBOUND_MEMO_REQUIRED(HttpStatus.BAD_REQUEST, "FIELD_OUTBOUND_MEMO_REQUIRED", "기타 사유는 메모를 입력해 주세요."),
