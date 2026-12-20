@@ -74,6 +74,47 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
                 .fetch();
     }
 
+    // 등록마다 사유가 하나라 작업 번호로만 묶고 사유는 MIN으로 그 값을 그대로 가져온다.
+    // 현장 출고 원장은 DB 제약으로 단가가 항상 있어 금액 합은 수량 x 단가의 합이다.
+    @Override
+    public List<FieldOutboundWorkOrderQueryDto> summarizeFieldOutboundWorkOrders(Long warehouseId, Instant from,
+                                                                                 Instant to) {
+        NumberExpression<Long> quantity = stockMovement.deltaQuantity.negate();
+        return queryFactory
+                .select(new QFieldOutboundWorkOrderQueryDto(
+                        stockMovement.referenceNumber,
+                        stockMovement.reason.min(),
+                        stockMovement.createdAt.min(),
+                        quantity.sumLong().coalesce(0L),
+                        quantity.multiply(stockMovement.unitPrice).sumLong().coalesce(0L)))
+                .from(stockMovement)
+                .join(stockMovement.stock, stock)
+                .where(fieldOutboundOf(warehouseId, from, to))
+                .groupBy(stockMovement.referenceNumber)
+                .fetch();
+    }
+
+    @Override
+    public List<StockMovement> findFieldOutbounds(Long warehouseId, Instant from, Instant to, int limit) {
+        return queryFactory
+                .selectFrom(stockMovement)
+                .join(stockMovement.stock, stock).fetchJoin()
+                .where(fieldOutboundOf(warehouseId, from, to))
+                .orderBy(stockMovement.createdAt.desc(), stockMovement.id.desc())
+                .limit(limit)
+                .fetch();
+    }
+
+    // 대시보드 현장 출고 대상. 등록 방식(바코드, 수동)과 관계없이 원천 유형이 FIELD_OUTBOUND인 이력이다.
+    private BooleanExpression[] fieldOutboundOf(Long warehouseId, Instant from, Instant to) {
+        return new BooleanExpression[] {
+                stock.warehouse.id.eq(warehouseId),
+                stockMovement.referenceType.eq(StockReferenceType.FIELD_OUTBOUND),
+                stockMovement.createdAt.goe(from),
+                stockMovement.createdAt.lt(to)
+        };
+    }
+
     private BooleanExpression[] conditionsOf(StockMovementSearchCondition condition) {
         return new BooleanExpression[] {
                 warehouseIdEq(condition.scopeWarehouseId()),

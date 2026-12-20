@@ -83,6 +83,24 @@ public final class StockMovementFixture {
                 .build();
     }
 
+    /** 작업 번호, 사유, 처리자를 정한 현장 출고 이력. */
+    public static StockMovement fieldOutbound(Stock stock, String workOrderNumber, String reason, long deltaQuantity,
+                                              long unitPrice, Long actorUserId) {
+        return StockMovement.builder()
+                .stock(stock)
+                .movementType(StockMovementType.OUTBOUND)
+                .deltaQuantity(deltaQuantity)
+                .previousQuantity(stock.getCurrentQuantity())
+                .referenceType(StockReferenceType.FIELD_OUTBOUND)
+                .referenceNumber(workOrderNumber)
+                .reason(reason)
+                .inputMethod(StockInputMethod.MANUAL)
+                .unitPrice(unitPrice)
+                .actorUserId(actorUserId)
+                .idempotencyKey(UUID.randomUUID().toString())
+                .build();
+    }
+
     /** id와 기록 시각을 넣은 단위 테스트용 이력. DB에 저장하지 않는다. */
     public static StockMovement withId(StockMovement movement, Long id, Instant createdAt) {
         ReflectionTestUtils.setField(movement, "id", id);
