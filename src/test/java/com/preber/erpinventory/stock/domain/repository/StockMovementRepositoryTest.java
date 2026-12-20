@@ -603,4 +603,78 @@ class StockMovementRepositoryTest {
     void lockPurchaseReceipt() {
         assertThat(stockMovementRepository.lockPurchaseReceipt(15L)).isEqualTo(1);
     }
+
+    @Nested
+    @DisplayName("본사 주문 입출고 조회")
+    class HqOrderMovements {
+
+        private static final Instant FROM = Instant.parse("2026-12-13T15:00:00Z");
+        private static final Instant TO = Instant.parse("2026-12-20T15:00:00Z");
+        private static final Instant IN_PERIOD = Instant.parse("2026-12-18T01:00:00Z");
+
+        @Test
+        @DisplayName("주문 하나의 원장 행 여러 개는 가장 이른 기록 시각으로 1건이다")
+        void groupsLinesOfOneOrder() {
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 101L, 1, 5),
+                    IN_PERIOD.plusSeconds(1));
+            save(orderLine(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 101L, 2, 3),
+                    IN_PERIOD);
+            save(orderLine(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, 101L, 1, -2),
+                    IN_PERIOD);
+
+            List<OrderMovementQueryDto> result = stockMovementRepository.findHqOrderMovements(FROM, TO);
+
+            assertThat(result).containsExactlyInAnyOrder(
+                    new OrderMovementQueryDto(StockMovementType.INBOUND, 101L, IN_PERIOD),
+                    new OrderMovementQueryDto(StockMovementType.OUTBOUND, 101L, IN_PERIOD));
+        }
+
+        @Test
+        @DisplayName("지점 창고와 비활성 본사 창고의 이력은 제외한다")
+        void excludesBranchAndInactiveWarehouses() {
+            Warehouse closed = warehouseRepository.save(hq(uniqueCode(), "폐쇄 창고"));
+            Stock closedItem = stockRepository.save(stock(closed, 1L, "SKU-1"));
+            closed.changeActive(false);
+            save(orderLine(gangnamItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, 201L, 1, -1),
+                    IN_PERIOD);
+            save(orderLine(closedItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 202L, 1, 1),
+                    IN_PERIOD);
+
+            assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("PO 입고와 SO 출고가 아니거나 참조 문서 ID가 없는 이력은 제외한다")
+        void excludesOtherMovements() {
+            save(adjustment(seoulItem1, 0, 5, "DAMAGE", null, 1L, UUID.randomUUID().toString()), IN_PERIOD);
+            save(fieldOutbound(seoulItem1, -1, 1000), IN_PERIOD);
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 301L, 1, 1),
+                    IN_PERIOD);
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, null, 1, 1),
+                    IN_PERIOD);
+
+            assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("기간은 시작 시각을 포함하고 종료 시각을 제외한다")
+        void appliesHalfOpenPeriod() {
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 401L, 1, 1), FROM);
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 402L, 1, 1), TO);
+
+            assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO))
+                    .containsExactly(new OrderMovementQueryDto(StockMovementType.INBOUND, 401L, FROM));
+        }
+
+        @Test
+        @DisplayName("주문의 최초 원장 시각이 기간 시작 전이면 이후 원장도 집계하지 않는다")
+        void excludesOrdersStartedBeforePeriod() {
+            save(orderLine(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 501L, 1, 1),
+                    FROM.minusNanos(1_000));
+            save(orderLine(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 501L, 2, 1),
+                    FROM.plusNanos(1_000));
+
+            assertThat(stockMovementRepository.findHqOrderMovements(FROM, TO)).isEmpty();
+        }
+    }
 }
