@@ -35,10 +35,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @ExtendWith(MockitoExtension.class)
 class DashboardOverviewServiceTest {
@@ -128,6 +130,19 @@ class DashboardOverviewServiceTest {
     }
 
     @Test
+    @DisplayName("재고 DB 조회에 실패하면 재고 값만 null이고 나머지는 응답한다")
+    void nullsOnlyStockWhenDatabaseQueryFails() {
+        givenItem(40);
+        given(stockService.getOverview(HQ)).willThrow(new DataAccessResourceFailureException("DB 조회 실패"));
+        givenPurchaseOrder(new PurchaseOrderOverviewResponse(2L, 4L, 1L));
+        givenSalesOrder();
+
+        DashboardOverviewResponse result = service.getOverview(HQ);
+
+        assertThat(result).isEqualTo(new DashboardOverviewResponse(40L, null, null, null, 2L, 4L, 1L, 2L, 3L, 2L));
+    }
+
+    @Test
     @DisplayName("응답 본문이 비어 있으면 그 서비스 조회 실패로 본다")
     void treatsEmptyBodyAsFailure() {
         givenItem(40);
@@ -163,6 +178,20 @@ class DashboardOverviewServiceTest {
     void throwsWhenAllFail() {
         given(itemCountClient.countActiveItems()).willThrow(unavailable("/internal/v1/items/active-count"));
         given(stockService.getOverview(HQ)).willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
+        given(purchaseOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/purchase-orders/overview"));
+        given(salesOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/sales-orders/overview"));
+
+        Throwable thrown = catchThrowable(() -> service.getOverview(HQ));
+
+        assertThat(thrown).isInstanceOfSatisfying(DashboardException.class, exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(DashboardErrorCode.DASHBOARD_SERVICE_UNAVAILABLE));
+    }
+
+    @Test
+    @DisplayName("재고 트랜잭션 시작과 나머지 조회가 모두 실패하면 DASHBOARD_SERVICE_UNAVAILABLE이다")
+    void throwsWhenTransactionAndOtherServicesFail() {
+        given(itemCountClient.countActiveItems()).willThrow(unavailable("/internal/v1/items/active-count"));
+        given(stockService.getOverview(HQ)).willThrow(new CannotCreateTransactionException("DB 연결 실패"));
         given(purchaseOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/purchase-orders/overview"));
         given(salesOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/sales-orders/overview"));
 

@@ -23,8 +23,10 @@ import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 
 /**
  * 본사 대시보드 KPI를 모은다. 집계 규칙은 각 서비스의 기존 API를 그대로 쓰고 여기서는 응답을 펼치기만 한다.
@@ -76,11 +78,15 @@ public class DashboardOverviewService {
         }
     }
 
-    // 부족, 무재고 판정에 Item의 안전재고가 필요해 Item이 실패하면 재고 값도 null이다. 실패 로그는 StockItemReader가 남긴다.
+    // 재고 DB 조회가 실패하거나, 부족과 무재고 판정에 필요한 Item 안전재고를 못 읽으면 재고 값은 null이다.
+    // Item 실패 로그는 StockItemReader가 남긴다.
     private StockOverviewResponse readStockOverview(AuthenticatedUser user) {
         try {
             return stockService.getOverview(user);
         } catch (StockException exception) {
+            return null;
+        } catch (DataAccessException | TransactionException exception) {
+            log.warn("대시보드 재고 KPI 조회에 실패했습니다.", exception);
             return null;
         }
     }
