@@ -8,6 +8,7 @@ import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
 import com.preber.erpinventory.stock.application.service.FieldOutboundService;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
+import com.preber.erpinventory.stock.application.service.StockItemOptionService;
 import com.preber.erpinventory.stock.application.service.StockService;
 import java.util.Arrays;
 import java.util.Set;
@@ -26,6 +27,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MockMvcTester.MockMvcRequestBuilder;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
@@ -64,6 +66,9 @@ class StockControllerAuthorizationTest {
     @MockitoBean
     private FieldOutboundService fieldOutboundService;
 
+    @MockitoBean
+    private StockItemOptionService stockItemOptionService;
+
     /** 명세의 API별 허용 권한. 요청은 검증을 통과하는 값이라 권한 검사 결과만 응답에 드러난다. */
     private record Endpoint(String name, HttpMethod method, String uri, String body, Set<String> allowedRoles) {
 
@@ -81,6 +86,8 @@ class StockControllerAuthorizationTest {
                     "/api/v1/stocks/current-quantity?itemId=214&warehouseId=1", null, ALL),
             new Endpoint("IV-05 재고 조정", HttpMethod.POST, "/api/v1/stocks/adjustments", ADJUSTMENT_BODY, MANAGER),
             new Endpoint("IV-10 현장 출고 등록", HttpMethod.POST, "/api/v1/stocks/field-outbounds", FIELD_OUTBOUND_BODY, BRANCH),
+            new Endpoint("창고별 부품 선택 목록", HttpMethod.GET,
+                    "/api/v1/stocks/item-options?warehouseId=1", null, ALL),
     };
 
     static Stream<Arguments> endpointsAndRoles() {
@@ -89,7 +96,7 @@ class StockControllerAuthorizationTest {
     }
 
     private MvcTestResult call(Endpoint endpoint, String token) {
-        var request = mvc.method(endpoint.method()).uri(endpoint.uri());
+        MockMvcRequestBuilder request = mvc.method(endpoint.method()).uri(endpoint.uri());
         if (token != null) {
             request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
         }
@@ -111,7 +118,7 @@ class StockControllerAuthorizationTest {
         }
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
-        verifyNoInteractions(stockService, stockAdjustmentService, fieldOutboundService);
+        verifyNoInteractions(stockService, stockAdjustmentService, fieldOutboundService, stockItemOptionService);
     }
 
     @Test

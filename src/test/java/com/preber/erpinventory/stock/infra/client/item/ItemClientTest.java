@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemInternalSearchResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import com.sun.net.httpserver.HttpServer;
 import feign.FeignException;
@@ -115,6 +116,27 @@ class ItemClientTest {
         assertThat(authorization.get()).isEqualTo("Bearer user-access-token");
         assertThat(response.getData()).containsExactly(
                 new ItemResponse(214L, "ENG-OIL", "엔진오일", List.of("엔진", "오일"), "8801234567890", "EA", 50, 8400L, true));
+    }
+
+    @Test
+    @DisplayName("부품 검색 조건을 내부 GET으로 전달하고 단가를 포함한 목록을 읽는다")
+    void searchesCatalogWithRelayedToken() {
+        respond(200, """
+                {"status":200,"data":[
+                  {"id":214,"sku":"ENG-OIL","name":"엔진오일","categoryId":12,"categoryPath":["엔진","오일"],
+                   "unit":"EA","safetyQuantity":50,"unitPrice":8400}]}
+                """);
+        authenticateWithToken("user-access-token");
+
+        ErpResponse<List<ItemInternalSearchResponse>> response = itemClient.searchItems("오일", 10L, 12L);
+
+        assertThat(requestMethod.get()).isEqualTo("GET");
+        assertThat(requestUri.get().getPath()).isEqualTo("/internal/v1/items");
+        assertThat(requestUri.get().getQuery().split("&")).containsExactlyInAnyOrder(
+                "keyword=오일", "rootCategoryId=10", "categoryId=12");
+        assertThat(authorization.get()).isEqualTo("Bearer user-access-token");
+        assertThat(response.getData()).containsExactly(
+                new ItemInternalSearchResponse(214L, "ENG-OIL", "엔진오일", 12L, List.of("엔진", "오일"), "EA", 50, 8400));
     }
 
     @Test
