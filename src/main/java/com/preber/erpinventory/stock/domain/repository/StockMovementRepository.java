@@ -1,6 +1,7 @@
 package com.preber.erpinventory.stock.domain.repository;
 
 import com.preber.erpinventory.stock.domain.model.StockMovement;
+import com.preber.erpinventory.stock.domain.model.StockMovementType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -72,6 +73,19 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             ORDER BY m.referenceLineNumber
             """)
     List<StockMovement> findPurchaseReceiptMovements(@Param("purchaseOrderId") Long purchaseOrderId);
+
+    // 판매 주문의 출고(OUTBOUND) 또는 입고(INBOUND) 원장. 주문마다 방향별로 한 번 반영하므로 라인마다 최대 한 건이다.
+    @Query("""
+            SELECT m FROM StockMovement m
+            JOIN FETCH m.stock s
+            JOIN FETCH s.warehouse
+            WHERE m.referenceType = SALES_ORDER
+              AND m.referenceId = :salesOrderId
+              AND m.movementType = :movementType
+            ORDER BY m.referenceLineNumber
+            """)
+    List<StockMovement> findSalesOrderMovements(@Param("salesOrderId") Long salesOrderId,
+                                                @Param("movementType") StockMovementType movementType);
 
     // 같은 구매 주문의 입고 반영을 트랜잭션이 끝날 때까지 직렬화한다. 원장이 아직 없어 잠글 행이 없으므로 advisory lock을 쓴다.
     @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended('PURCHASE_RECEIPT:' || CAST(:purchaseOrderId AS text), 0))",

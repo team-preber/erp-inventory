@@ -44,10 +44,10 @@ class WarehouseInternalControllerTest {
     }
 
     @Test
-    @DisplayName("비활성 지점 창고도 반환하고 주소와 공급 창고 ID는 응답에 없다")
+    @DisplayName("비활성 지점 창고도 담당 공급 창고 ID, 이름과 함께 반환하고 주소는 응답에 없다")
     void returnsInactiveBranchWarehouse() {
-        given(warehouseService.getWarehouseForInternal(3L))
-                .willReturn(new WarehouseInternalResponse(3L, "WH-BR-001", "강남점", WarehouseType.BRANCH, false));
+        given(warehouseService.getWarehouseForInternal(3L)).willReturn(new WarehouseInternalResponse(
+                3L, "WH-BR-001", "강남점", WarehouseType.BRANCH, 1L, "서울 권역 창고", false));
 
         MvcTestResult result = get("/internal/v1/warehouses/3", TOKENS.validToken("BRANCH_STAFF"));
 
@@ -57,8 +57,24 @@ class WarehouseInternalControllerTest {
         assertThat(result).bodyJson().extractingPath("$.data.name").isEqualTo("강남점");
         assertThat(result).bodyJson().extractingPath("$.data.type").isEqualTo("BRANCH");
         assertThat(result).bodyJson().extractingPath("$.data.active").isEqualTo(false);
+        assertThat(result).bodyJson().extractingPath("$.data.supplyWarehouseId").isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.data.supplyWarehouseName").isEqualTo("서울 권역 창고");
         assertThat(result).bodyJson().doesNotHavePath("$.data.address");
-        assertThat(result).bodyJson().doesNotHavePath("$.data.supplyWarehouseId");
+    }
+
+    @Test
+    @DisplayName("권역 창고는 공급 창고 키를 null로 반환한다")
+    void returnsNullSupplyForHq() {
+        given(warehouseService.getWarehouseForInternal(1L)).willReturn(new WarehouseInternalResponse(
+                1L, "WH-HQ-001", "서울 권역 창고", WarehouseType.HQ, null, null, true));
+
+        MvcTestResult result = get("/internal/v1/warehouses/1", TOKENS.validToken("ADMIN"));
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().hasPathSatisfying("$.data.supplyWarehouseId",
+                value -> assertThat(value).isNull());
+        assertThat(result).bodyJson().hasPathSatisfying("$.data.supplyWarehouseName",
+                value -> assertThat(value).isNull());
     }
 
     @Test
