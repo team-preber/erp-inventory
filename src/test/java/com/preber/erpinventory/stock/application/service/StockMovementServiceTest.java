@@ -104,7 +104,7 @@ class StockMovementServiceTest {
     }
 
     private static ItemResponse item(long id, String sku, String name) {
-        return new ItemResponse(id, sku, name, List.of("엔진"), null, "SET", 10, true);
+        return new ItemResponse(id, sku, name, List.of("엔진"), null, "SET", 10, null, true);
     }
 
     private static StockMovementSearchRequest search(String keyword, WarehouseType warehouseType, Long warehouseId,

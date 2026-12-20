@@ -92,7 +92,7 @@ class StockServiceTest {
     }
 
     private static ItemResponse item(long id, String sku, String name, long safetyQuantity, boolean active) {
-        return new ItemResponse(id, sku, name, List.of("엔진", "오일"), null, "EA", safetyQuantity, active);
+        return new ItemResponse(id, sku, name, List.of("엔진", "오일"), null, "EA", safetyQuantity, null, active);
     }
 
     private static StockQueryDto row(long id, long itemId, String sku, long warehouseId, String warehouseName,

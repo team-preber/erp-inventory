@@ -91,6 +91,22 @@ public class Stock extends BaseTimeEntity {
         }
     }
 
+    // 예약되지 않아 출고할 수 있는 수량
+    public long getAvailableQuantity() {
+        return currentQuantity - reservedQuantity;
+    }
+
+    // 현장 출고 수량만큼 현재고를 줄인다. 수량은 1 이상이어야 하고 가용 재고(현재고 - 예약 재고)를 넘을 수 없다.
+    public void decrease(long quantity) {
+        if (quantity <= 0) {
+            throw new StockException(StockErrorCode.STOCK_QUANTITY_OUT_OF_RANGE);
+        }
+        if (quantity > getAvailableQuantity()) {
+            throw new StockException(StockErrorCode.STOCK_INSUFFICIENT);
+        }
+        this.currentQuantity -= quantity;
+    }
+
     // 조정 요청이 읽은 버전과 지금 버전이 같아야 한다. 새 재고 행을 만들 요청은 버전이 없어야 한다(null).
     public void validateVersion(Long expectedVersion) {
         if (!version.equals(expectedVersion)) {

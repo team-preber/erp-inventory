@@ -12,21 +12,34 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
+import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
+import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
+import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
+import com.preber.erpinventory.stock.api.dto.request.StockItemOptionSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.FieldOutboundLineResponse;
+import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockItemOptionPageResponse;
+import com.preber.erpinventory.stock.api.dto.response.StockItemOptionResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
+import com.preber.erpinventory.stock.application.service.FieldOutboundService;
 import com.preber.erpinventory.stock.application.service.StockAdjustmentService;
+import com.preber.erpinventory.stock.application.service.StockItemOptionService;
 import com.preber.erpinventory.stock.application.service.StockService;
+import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
+import com.preber.erpinventory.stock.domain.model.StockInputMethod;
+import com.preber.erpinventory.stock.exception.InsufficientStockException;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -79,6 +92,12 @@ class StockControllerTest {
 
     @MockitoBean
     private StockAdjustmentService stockAdjustmentService;
+
+    @MockitoBean
+    private FieldOutboundService fieldOutboundService;
+
+    @MockitoBean
+    private StockItemOptionService stockItemOptionService;
 
     private static StockSummaryResponse summary() {
         return new StockSummaryResponse(1001L, 214L, "ENG-OIL-0W20", "엔진오일 0W-20", 1L, "서울 창고", 245, 50,
@@ -199,6 +218,112 @@ class StockControllerTest {
                     .exchange();
 
             assertInvalidFields(result, List.of("keyword"));
+        }
+    }
+
+    @Nested
+    @DisplayName("창고별 부품 선택 목록 조회")
+    class SearchItemOptions {
+
+        @Test
+        @DisplayName("검색 조건과 인증 사용자를 서비스에 넘기고 페이지 필드와 필터 전 건수를 같은 높이에 펼쳐 반환한다")
+        void bindsConditionsAndReturnsFlatPageWithCounts() {
+            StockItemOptionResponse option = new StockItemOptionResponse(214L, "EN-FLT-001", "오일필터", 12L,
+                    List.of("엔진", "필터"), "EA", true, 3, 10, true, 8400);
+            given(stockItemOptionService.search(any(), any())).willReturn(new StockItemOptionPageResponse(
+                    PageResponse.from(new PageImpl<>(List.of(option), PageRequest.of(0, 1), 4)), 40, 4));
+
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks/item-options")
+                    .param("warehouseId", "1")
+                    .param("keyword", "  필터  ")
+                    .param("rootCategoryId", "10")
+                    .param("categoryId", "12")
+                    .param("shortageOnly", "true")
+                    .param("sort", "stockRatio,desc")
+                    .param("page", "0")
+                    .param("size", "1"))
+                    .exchange();
+
+            assertThat(result).hasStatusOk();
+            verify(stockItemOptionService).search(new StockItemOptionSearchRequest(
+                    1L, "필터", 10L, 12L, true, "stockRatio,desc", 0, 1), ADMIN);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].itemId").isEqualTo(214);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].categoryId").isEqualTo(12);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].stocked").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].currentQuantity").isEqualTo(3);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].safetyQuantity").isEqualTo(10);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].shortage").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].unitPrice").isEqualTo(8400);
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(0);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.totalPages").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.hasNext").isEqualTo(true);
+            assertThat(result).bodyJson().extractingPath("$.data.matchedCount").isEqualTo(40);
+            assertThat(result).bodyJson().extractingPath("$.data.shortageCount").isEqualTo(4);
+        }
+
+        @Test
+        @DisplayName("창고 ID가 없으면 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsMissingWarehouseId() {
+            MvcTestResult result = get("/api/v1/stocks/item-options");
+
+            assertInvalidFields(result, List.of("warehouseId"));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @ParameterizedTest(name = "{0}={1}")
+        @CsvSource({
+                "warehouseId, 0",
+                "rootCategoryId, 0",
+                "categoryId, -1",
+                "shortageOnly, maybe",
+                "page, -1",
+                "size, 0",
+                "size, 51"
+        })
+        @DisplayName("검색 조건이 범위를 벗어나면 해당 필드로 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsInvalidCondition(String name, String value) {
+            MockMvcRequestBuilder request = mvc.get().uri("/api/v1/stocks/item-options").param(name, value);
+            if (!name.equals("warehouseId")) {
+                request.param("warehouseId", "1");
+            }
+
+            MvcTestResult result = authorized(request).exchange();
+
+            assertInvalidFields(result, List.of(name));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "keyword, 101",
+                "sort, 51"
+        })
+        @DisplayName("검색어와 정렬 조건이 길이 상한을 넘으면 400 INVALID_INPUT_VALUE이고 서비스를 호출하지 않는다")
+        void rejectsTooLongText(String name, int length) {
+            MvcTestResult result = authorized(mvc.get().uri("/api/v1/stocks/item-options")
+                    .param("warehouseId", "1").param(name, "a".repeat(length)))
+                    .exchange();
+
+            assertInvalidFields(result, List.of(name));
+            verifyNoInteractions(stockItemOptionService);
+        }
+
+        @Test
+        @DisplayName("지점 역할이 소속 외 창고를 지정하면 403 WAREHOUSE_ACCESS_DENIED로 응답한다")
+        void rejectsOtherBranchWarehouse() {
+            given(stockItemOptionService.search(any(), any()))
+                    .willThrow(new WarehouseException(WarehouseErrorCode.WAREHOUSE_ACCESS_DENIED));
+
+            MvcTestResult result = mvc.get().uri("/api/v1/stocks/item-options").param("warehouseId", "1")
+                    .with(jwt()
+                            .jwt(token -> token.subject("9").claim("role", "BRANCH_STAFF").claim("warehouseId", 20))
+                            .authorities(new SimpleGrantedAuthority("ROLE_BRANCH_STAFF")))
+                    .exchange();
+
+            assertError(result, HttpStatus.FORBIDDEN, "WAREHOUSE_ACCESS_DENIED");
+            verify(stockItemOptionService).search(any(), eq(new AuthenticatedUser(9L, Role.BRANCH_STAFF, 20L)));
         }
     }
 
@@ -329,6 +454,143 @@ class StockControllerTest {
             given(stockAdjustmentService.adjust(any(), anyString(), any())).willThrow(new StockException(errorCode));
 
             assertError(adjust("adj-001", ADJUSTMENT_BODY), HttpStatus.valueOf(status), errorCode.name());
+        }
+    }
+
+    @Nested
+    @DisplayName("현장 출고 등록")
+    class FieldOutbound {
+
+        private static final String URI = "/api/v1/stocks/field-outbounds";
+        private static final String BODY = """
+                {"reason": "REPAIR", "memo": "12가 3456 브레이크 수리",
+                 "lines": [{"itemId": 214, "quantity": 2, "inputMethod": "BARCODE_SCAN"},
+                           {"itemId": 215, "quantity": 1, "inputMethod": "MANUAL"}]}
+                """;
+
+        private static FieldOutboundResponse response(boolean amountVisible) {
+            return new FieldOutboundResponse("WO-2026-0103", 20L, 9L, Instant.parse("2026-12-07T01:42:00Z"),
+                    FieldOutboundReason.REPAIR, "12가 3456 브레이크 수리",
+                    List.of(new FieldOutboundLineResponse(502L, 1001L, 214L, "BRK-PAD-FR-001", "브레이크 패드", "SET",
+                            StockInputMethod.BARCODE_SCAN, 2, 12, 10, 5L,
+                            amountVisible ? 38_500L : null, amountVisible ? 77_000L : null)),
+                    2, amountVisible ? 77_000L : null);
+        }
+
+        private MvcTestResult register(Role role, String idempotencyKey, String body) {
+            MockMvcRequestBuilder request = mvc.post().uri(URI)
+                    .with(jwt()
+                            .jwt(token -> token.subject("9").claim("role", role.name()).claim("warehouseId", 20))
+                            .authorities(new SimpleGrantedAuthority("ROLE_" + role.name())))
+                    .contentType(MediaType.APPLICATION_JSON).content(body);
+            if (idempotencyKey != null) {
+                request.header("Idempotency-Key", idempotencyKey);
+            }
+            return request.exchange();
+        }
+
+        @Test
+        @DisplayName("요청 본문, Idempotency-Key, JWT의 사용자와 소속 창고를 서비스에 넘기고 201로 출고 결과를 반환한다")
+        void returnsCreated() {
+            given(fieldOutboundService.register(any(), anyString(), any())).willReturn(response(true));
+
+            MvcTestResult result = register(Role.BRANCH_MANAGER, "fo-001", BODY);
+
+            assertThat(result).hasStatus(HttpStatus.CREATED);
+            assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(201);
+            assertThat(result).bodyJson().extractingPath("$.data.referenceNumber").isEqualTo("WO-2026-0103");
+            assertThat(result).bodyJson().extractingPath("$.data.lines[0].unitPrice").isEqualTo(38500);
+            assertThat(result).bodyJson().extractingPath("$.data.lines[0].lineAmount").isEqualTo(77000);
+            assertThat(result).bodyJson().extractingPath("$.data.totalAmount").isEqualTo(77000);
+            verify(fieldOutboundService).register(new FieldOutboundRequest(FieldOutboundReason.REPAIR,
+                    "12가 3456 브레이크 수리", List.of(
+                            new FieldOutboundLineRequest(214L, 2L, StockInputMethod.BARCODE_SCAN),
+                            new FieldOutboundLineRequest(215L, 1L, StockInputMethod.MANUAL))),
+                    "fo-001", new AuthenticatedUser(9L, Role.BRANCH_MANAGER, 20L));
+        }
+
+        @Test
+        @DisplayName("BRANCH_STAFF 응답에는 단가, 품목 금액, 총 금액 키가 없다")
+        void omitsAmountKeysForStaff() {
+            given(fieldOutboundService.register(any(), anyString(), any())).willReturn(response(false));
+
+            MvcTestResult result = register(Role.BRANCH_STAFF, "fo-001", BODY);
+
+            assertThat(result).hasStatus(HttpStatus.CREATED);
+            assertThat(result).bodyJson().doesNotHavePath("$.data.totalAmount");
+            assertThat(result).bodyJson().doesNotHavePath("$.data.lines[0].unitPrice");
+            assertThat(result).bodyJson().doesNotHavePath("$.data.lines[0].lineAmount");
+            assertThat(result).bodyJson().extractingPath("$.data.lines[0].quantity").isEqualTo(2);
+            verify(fieldOutboundService).register(any(), eq("fo-001"), eq(new AuthenticatedUser(9L, Role.BRANCH_STAFF, 20L)));
+        }
+
+        @Test
+        @DisplayName("Idempotency-Key가 없거나 공백이면 400이고 서비스를 호출하지 않는다")
+        void rejectsMissingKey() {
+            assertError(register(Role.BRANCH_MANAGER, null, BODY), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            assertError(register(Role.BRANCH_MANAGER, "  ", BODY), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            assertError(register(Role.BRANCH_MANAGER, "k".repeat(121), BODY), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            verifyNoInteractions(fieldOutboundService);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource(delimiter = '|', value = {
+                "필수 값 누락|{}|reason,lines",
+                "빈 품목|{\"reason\":\"REPAIR\",\"lines\":[]}|lines",
+                "품목 값 누락|{\"reason\":\"REPAIR\",\"lines\":[{}]}|lines[0].itemId,lines[0].quantity,lines[0].inputMethod",
+                "수량 범위|{\"reason\":\"REPAIR\",\"lines\":[{\"itemId\":1,\"quantity\":0,\"inputMethod\":\"MANUAL\"},{\"itemId\":2,\"quantity\":1000001,\"inputMethod\":\"MANUAL\"}]}|lines[0].quantity,lines[1].quantity"
+        })
+        @DisplayName("본문 규칙을 어기면 필드별 400이고 서비스를 호출하지 않는다")
+        void rejectsInvalidBody(String name, String body, String fields) {
+            assertInvalidFields(register(Role.BRANCH_MANAGER, "fo-001", body), List.of(fields.split(",")));
+            verifyNoInteractions(fieldOutboundService);
+        }
+
+        @Test
+        @DisplayName("가용 재고가 부족하면 409 STOCK_INSUFFICIENT와 부족한 품목별 errors를 반환한다")
+        void returnsInsufficientErrors() {
+            given(fieldOutboundService.register(any(), anyString(), any())).willThrow(new InsufficientStockException(List.of(
+                    new FieldErrorResponse("lines[0].quantity", "가용 재고 1개보다 많이 출고할 수 없습니다."),
+                    new FieldErrorResponse("lines[1].quantity", "가용 재고 0개보다 많이 출고할 수 없습니다."))));
+
+            MvcTestResult result = register(Role.BRANCH_STAFF, "fo-001", BODY);
+
+            assertError(result, HttpStatus.CONFLICT, "STOCK_INSUFFICIENT");
+            assertThat(result).bodyJson().extractingPath("$.message")
+                    .isEqualTo("가용 재고가 부족합니다. 현재 재고를 다시 조회해 주세요.");
+            assertThat(result).bodyJson().extractingPath("$.errors[*].field").asArray()
+                    .containsExactly("lines[0].quantity", "lines[1].quantity");
+            assertThat(result).bodyJson().extractingPath("$.errors[0].reason")
+                    .isEqualTo("가용 재고 1개보다 많이 출고할 수 없습니다.");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({
+                "FIELD_OUTBOUND_MEMO_REQUIRED, 400",
+                "FIELD_OUTBOUND_ITEM_DUPLICATED, 400",
+                "STOCK_ITEM_NOT_FOUND, 404",
+                "STOCK_ITEM_INACTIVE, 409",
+                "STOCK_WAREHOUSE_INACTIVE, 409",
+                "IDEMPOTENCY_KEY_REUSED, 409",
+                "ITEM_SERVICE_UNAVAILABLE, 503"
+        })
+        @DisplayName("서비스 오류를 상태 코드와 오류 코드로 변환한다")
+        void convertsServiceErrors(StockErrorCode errorCode, int status) {
+            given(fieldOutboundService.register(any(), anyString(), any())).willThrow(new StockException(errorCode));
+
+            MvcTestResult result = register(Role.BRANCH_MANAGER, "fo-001", BODY);
+
+            assertError(result, HttpStatus.valueOf(status), errorCode.name());
+            assertThat(result).bodyJson().doesNotHavePath("$.errors");
+        }
+
+        @Test
+        @DisplayName("소속 창고를 찾지 못하면 404 BRANCH_WAREHOUSE_NOT_FOUND다")
+        void convertsMissingBranchWarehouse() {
+            given(fieldOutboundService.register(any(), anyString(), any()))
+                    .willThrow(new WarehouseException(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND));
+
+            assertError(register(Role.BRANCH_MANAGER, "fo-001", BODY), HttpStatus.NOT_FOUND, "BRANCH_WAREHOUSE_NOT_FOUND");
         }
     }
 
