@@ -574,6 +574,31 @@ class StockMovementRepositoryTest {
     }
 
     @Test
+    @DisplayName("판매 주문 원장은 그 주문의 지정한 방향 이력만 라인 번호 순으로 재고, 창고와 함께 찾는다")
+    void findSalesOrderMovements() {
+        long orderId = 700_000L + System.nanoTime() % 100_000;
+        StockMovement line2 = stockMovementRepository.save(
+                orderLine(seoulItem2, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, orderId, 2, -5));
+        StockMovement line1 = stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, orderId, 1, -3));
+        StockMovement received = stockMovementRepository.save(
+                orderLine(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, orderId, 1, 3));
+        stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, orderId + 1, 1, -3));
+        stockMovementRepository.save(
+                orderLine(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.PURCHASE_ORDER, orderId, 1, -3));
+        flushAndClear();
+
+        List<StockMovement> shipped = stockMovementRepository.findSalesOrderMovements(orderId, StockMovementType.OUTBOUND);
+        List<StockMovement> receipts = stockMovementRepository.findSalesOrderMovements(orderId, StockMovementType.INBOUND);
+
+        assertThat(shipped).extracting(StockMovement::getId).containsExactly(line1.getId(), line2.getId());
+        assertThat(shipped.getFirst().getStock().getWarehouse().getName()).isEqualTo("서울 창고");
+        assertThat(receipts).extracting(StockMovement::getId).containsExactly(received.getId());
+        assertThat(stockMovementRepository.findSalesOrderMovements(orderId + 2, StockMovementType.OUTBOUND)).isEmpty();
+    }
+
+    @Test
     @DisplayName("구매 주문 입고 잠금은 트랜잭션 잠금을 잡고 1을 반환한다")
     void lockPurchaseReceipt() {
         assertThat(stockMovementRepository.lockPurchaseReceipt(15L)).isEqualTo(1);

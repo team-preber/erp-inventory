@@ -38,6 +38,10 @@ public enum StockErrorCode implements ErrorCode {
     PURCHASE_RECEIPT_LINE_DUPLICATED(HttpStatus.BAD_REQUEST, "PURCHASE_RECEIPT_LINE_DUPLICATED", "입고 라인 번호나 부품이 중복되었습니다."),
     PURCHASE_RECEIPT_MISMATCH(HttpStatus.CONFLICT, "PURCHASE_RECEIPT_MISMATCH", "이미 입고 반영된 구매 주문과 요청 내용이 다릅니다."),
 
+    // SalesOrderStock
+    SALES_ORDER_LINE_DUPLICATED(HttpStatus.BAD_REQUEST, "SALES_ORDER_LINE_DUPLICATED", "판매 주문 라인 번호나 부품이 중복되었습니다."),
+    SALES_ORDER_STOCK_MISMATCH(HttpStatus.CONFLICT, "SALES_ORDER_STOCK_MISMATCH", "이미 재고 반영된 판매 주문과 요청 내용이 다릅니다."),
+
     // StockMovement
     WAREHOUSE_TYPE_FILTER_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "WAREHOUSE_TYPE_FILTER_NOT_ALLOWED", "지점 사용자는 창고 유형으로 검색할 수 없습니다."),
     STOCK_MOVEMENT_PERIOD_INCOMPLETE(HttpStatus.BAD_REQUEST, "STOCK_MOVEMENT_PERIOD_INCOMPLETE", "시작일과 종료일은 함께 지정해야 합니다."),
