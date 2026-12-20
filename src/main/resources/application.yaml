@@ -54,3 +54,5 @@ erp:
       url: ${PROCUREMENT_URL:http://localhost:8084}
     item:
       url: ${ITEM_URL:http://localhost:8082}
+    sales:
+      url: ${SALES_URL:http://localhost:8085}
