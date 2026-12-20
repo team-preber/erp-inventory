@@ -92,7 +92,7 @@ public class StockService {
         List<StockSummaryResponse> stocks = rows.stream()
                 .filter(row -> matchesKeyword(row.itemSku(), items.get(row.itemId()), keyword))
                 .map(row -> StockSummaryResponse.of(row, items.get(row.itemId())))
-                .filter(stock -> request.status() == null || stock.status() == request.status())
+                .filter(stock -> matchesStatus(stock.status(), request.status()))
                 .sorted(orderOf(sort))
                 .toList();
 
@@ -119,8 +119,8 @@ public class StockService {
                 .filter(itemId -> items.containsKey(itemId) && items.get(itemId).active())
                 .count();
 
-        // 부족과 품절은 창고별 재고 행을 각각 센다.
-        long lowStockCount = stocks.stream().filter(stock -> stock.status() == StockStatus.LOW).count();
+        // 부족과 품절은 창고별 재고 행을 각각 센다. 현재고 0인 무재고 행도 부족에 포함한다.
+        long lowStockCount = stocks.stream().filter(stock -> stock.status().isShortage()).count();
         long outOfStockCount = stocks.stream().filter(stock -> stock.status() == StockStatus.OUT_OF_STOCK).count();
 
         return StockOverviewResponse.of(totalSkuCount, lowStockCount, outOfStockCount,
@@ -226,6 +226,14 @@ public class StockService {
                                                                   Comparator<T> order, boolean ascending) {
         // 값의 정렬 방향을 정한 뒤 nullsLast를 적용해 내림차순에서도 null을 마지막에 둔다.
         return Comparator.comparing(key, Comparator.nullsLast(ascending ? order : order.reversed()));
+    }
+
+    // 부족(LOW) 필터는 무재고도 함께 돌려준다. 나머지 상태는 같은 상태만 남긴다.
+    private static boolean matchesStatus(StockStatus status, StockStatus filter) {
+        if (filter == null) {
+            return true;
+        }
+        return filter == StockStatus.LOW ? status.isShortage() : status == filter;
     }
 
     // 부족 우선: 상태 순서(없음, 부족, 정상, 과잉) 다음 현재고/안전재고 비율 오름차순. 안전재고 0은 비율이 없어 같은 상태의 뒤다.

@@ -11,7 +11,7 @@ public record DashboardOverviewResponse(
         @Schema(description = "전체 활성 부품 수 (재고 등록 여부와 무관)", example = "40", nullable = true)
         Long totalSkuCount,
 
-        @Schema(description = "부족(LOW) 재고 행 수 (전사 활성 창고)", example = "17", nullable = true)
+        @Schema(description = "부족 재고 행 수 (LOW와 무재고 OUT_OF_STOCK 포함, 전사 활성 창고)", example = "17", nullable = true)
         Long lowStockCount,
 
         @Schema(description = "무재고(현재고 0) 재고 행 수 (전사 활성 창고)", example = "18", nullable = true)

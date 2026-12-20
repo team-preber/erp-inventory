@@ -24,4 +24,16 @@ class StockStatusTest {
     void decidesStatus(long current, long safety, StockStatus expected) {
         assertThat(StockStatus.of(current, safety)).isEqualTo(expected);
     }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "OUT_OF_STOCK, true",
+            "LOW, true",
+            "NORMAL, false",
+            "OVERSTOCK, false"
+    })
+    @DisplayName("없음과 부족은 부족 집계에 포함한다")
+    void decidesShortage(StockStatus status, boolean expected) {
+        assertThat(status.isShortage()).isEqualTo(expected);
+    }
 }

@@ -33,19 +33,19 @@ public record StockItemOptionResponse(
         @Schema(description = "부품별 안전재고 (단위 기준 수량, 모든 창고 같은 값)", example = "10")
         long safetyQuantity,
 
-        @Schema(description = "부족 여부 (재고 행이 있고 현재고가 안전재고 미만이면 true, 재고 행이 없으면 false)", example = "true")
+        @Schema(description = "부족 여부 (재고 행이 있고 현재고가 0이거나 안전재고 미만이면 true, 재고 행이 없으면 false)", example = "true")
         boolean shortage,
 
         @Schema(description = "기준 단가 (원)", example = "12000")
         long unitPrice
 ) {
 
-    // 재고 행이 없는 부품은 현재고 0이지만, 창고가 다루지 않는 부품이므로 부족으로 보지 않는다.
+    // 재고 행이 있으면 현재고 0도 부족이다. 재고 행이 없는 부품은 창고가 다루지 않는 부품이므로 부족으로 보지 않는다.
     public static StockItemOptionResponse of(ItemInternalSearchResponse item, Long currentQuantity) {
         boolean stocked = currentQuantity != null;
         long quantity = stocked ? currentQuantity : 0L;
         return new StockItemOptionResponse(item.id(), item.sku(), item.name(), item.categoryId(),
                 item.categoryPath(), item.unit(), stocked, quantity, item.safetyQuantity(),
-                stocked && quantity < item.safetyQuantity(), item.unitPrice());
+                stocked && (quantity == 0 || quantity < item.safetyQuantity()), item.unitPrice());
     }
 }

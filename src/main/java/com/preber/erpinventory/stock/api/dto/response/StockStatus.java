@@ -22,4 +22,9 @@ public enum StockStatus {
         }
         return NORMAL;
     }
+
+    // 부족 집계와 부족 필터는 현재고 0인 무재고도 부족으로 본다. 상태 뱃지는 없음과 부족을 나눈다.
+    public boolean isShortage() {
+        return this == LOW || this == OUT_OF_STOCK;
+    }
 }

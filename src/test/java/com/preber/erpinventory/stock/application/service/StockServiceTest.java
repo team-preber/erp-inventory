@@ -161,6 +161,16 @@ class StockServiceTest {
                     .extracting(StockSummaryResponse::id).containsExactly(1L);
         }
 
+        @Test
+        @DisplayName("부족 조건은 현재고 0인 무재고도 함께 돌려주고 상태는 각각 부족과 없음이다")
+        void lowStatusFilterIncludesOutOfStock() {
+            PageResponse<StockSummaryResponse> page = getStocks(search(null, StockStatus.LOW, null, null, null));
+
+            assertThat(page.getContent()).extracting(StockSummaryResponse::id).containsExactly(2L, 1L);
+            assertThat(page.getContent()).extracting(StockSummaryResponse::status)
+                    .containsExactly(StockStatus.LOW, StockStatus.OUT_OF_STOCK);
+        }
+
         static Stream<Arguments> sortCases() {
             return Stream.of(
                     Arguments.of("itemSku,asc", List.of(2L, 1L, 4L, 3L, 5L)),
@@ -345,7 +355,7 @@ class StockServiceTest {
     }
 
     @Test
-    @DisplayName("현황은 활성 부품 종류, 부족, 무재고 행 수와 오늘 포함 최근 7일 조정 건수를 센다")
+    @DisplayName("현황은 활성 부품 종류, 무재고를 포함한 부족, 무재고 행 수와 오늘 포함 최근 7일 조정 건수를 센다")
     void getOverview() {
         given(stockRepository.findActiveWarehouseRows(20L, null)).willReturn(List.of(
                 row(1, 10, "A", 20, "강남지점", 0, null),
@@ -361,7 +371,7 @@ class StockServiceTest {
 
         StockOverviewResponse overview = stockService.getOverview(BRANCH_MANAGER);
 
-        assertThat(overview).isEqualTo(new StockOverviewResponse(3, 2, 1, 3));
+        assertThat(overview).isEqualTo(new StockOverviewResponse(3, 3, 1, 3));
         ArgumentCaptor<StockMovementSearchCondition> condition = ArgumentCaptor.forClass(StockMovementSearchCondition.class);
         verify(stockMovementRepository).countMatching(condition.capture());
         assertThat(condition.getValue()).isEqualTo(new StockMovementSearchCondition(

@@ -7,7 +7,7 @@ public record StockOverviewResponse(
         @Schema(description = "재고 행이 있는 활성 부품 종류 수", example = "40")
         long totalSkuCount,
 
-        @Schema(description = "부족(LOW) 재고 행 수", example = "110")
+        @Schema(description = "부족 재고 행 수 (LOW와 무재고 OUT_OF_STOCK 포함)", example = "110")
         long lowStockCount,
 
         @Schema(description = "무재고(현재고 0) 재고 행 수", example = "49")

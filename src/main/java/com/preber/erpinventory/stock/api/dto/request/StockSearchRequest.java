@@ -18,7 +18,7 @@ public record StockSearchRequest(
         @Schema(description = "창고 ID 목록 (반복 쿼리, 하나라도 맞으면 조회, 생략 시 권한 범위의 모든 활성 창고)", example = "[1, 2]")
         List<@NotNull(message = "창고 ID를 입력해 주세요.") @Positive(message = "창고 ID는 양수여야 합니다.") Long> warehouseIds,
 
-        @Schema(description = "재고 상태 (OUT_OF_STOCK: 없음, LOW: 부족, NORMAL: 정상, OVERSTOCK: 과잉, 생략 시 전체)", example = "LOW")
+        @Schema(description = "재고 상태 (OUT_OF_STOCK: 없음, LOW: 부족(없음 포함), NORMAL: 정상, OVERSTOCK: 과잉, 생략 시 전체)", example = "LOW")
         StockStatus status,
 
         @Schema(description = "페이지 번호 (0부터 시작, 생략 시 0)", example = "0")
