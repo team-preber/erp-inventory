@@ -168,15 +168,26 @@ class WarehouseServiceTest {
     class GetWarehouseForInternal {
 
         @Test
-        @DisplayName("비활성 지점 창고도 id, 코드, 이름, 유형, 활성 여부로 매핑한다")
+        @DisplayName("비활성 지점 창고도 id, 코드, 이름, 유형, 담당 공급 창고 ID와 이름, 활성 여부로 매핑한다")
         void mapsInactiveBranchWarehouse() {
             gangnam.changeActive(false);
             given(warehouseRepository.findById(10L)).willReturn(Optional.of(gangnam));
 
             WarehouseInternalResponse result = warehouseService.getWarehouseForInternal(10L);
 
-            assertThat(result).isEqualTo(
-                    new WarehouseInternalResponse(10L, "WH-BR-001", "강남지점", WarehouseType.BRANCH, false));
+            assertThat(result).isEqualTo(new WarehouseInternalResponse(
+                    10L, "WH-BR-001", "강남지점", WarehouseType.BRANCH, 1L, "서울 창고", false));
+        }
+
+        @Test
+        @DisplayName("권역 창고는 담당 공급 창고 ID와 이름이 null이다")
+        void mapsHqWarehouseWithoutSupply() {
+            given(warehouseRepository.findById(1L)).willReturn(Optional.of(seoul));
+
+            WarehouseInternalResponse result = warehouseService.getWarehouseForInternal(1L);
+
+            assertThat(result).isEqualTo(new WarehouseInternalResponse(
+                    1L, "WH-HQ-001", "서울 창고", WarehouseType.HQ, null, null, true));
         }
 
         @Test
