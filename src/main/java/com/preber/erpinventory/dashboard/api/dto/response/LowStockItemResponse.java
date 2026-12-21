@@ -27,7 +27,7 @@ public record LowStockItemResponse(
         @Schema(description = "부품별 안전재고 (Item에서 부품을 찾지 못하면 0)", example = "20")
         long safetyQuantity,
 
-        @Schema(description = "재고 상태 (OUT_OF_STOCK: 없음, LOW: 부족)", example = "OUT_OF_STOCK")
+        @Schema(description = "재고 상태 (OUT_OF_STOCK: 없음, LOW: 부족). 부족 재고만 내려 주므로 두 값 중 하나다", example = "OUT_OF_STOCK")
         StockStatus status,
 
         @Schema(description = "오늘 포함 최근 7일(서울) 이 창고의 현장 출고 수량 합. 없으면 0", example = "6")

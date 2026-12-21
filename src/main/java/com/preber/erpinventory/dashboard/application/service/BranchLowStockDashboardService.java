@@ -25,9 +25,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 지점 대시보드의 부족 재고 카드. 지점 사용자의 소속 창고(활성 창고만) 재고 행 중 무재고와 부족만 보여 준다.
- * 안전재고는 Item 서비스에만 있어 재고 목록(IV-01)과 같은 경로로 재고 행 전체의 부품을 읽고,
- * 상태 판정과 부족 우선 정렬도 재고 목록과 같은 StockSummaryResponse 계산을 그대로 쓴다.
+ * 지점 대시보드의 부족 재고 카드. 지점 사용자의 소속 창고(활성 창고만) 재고 행 중 부족 재고만 보여 준다.
+ * 부족 기준은 재고 목록(IV-01)의 부족 필터, 재고 현황(IV-02)과 같은 StockStatus.isShortage(현재고가 안전재고 미만)다.
+ * 안전재고는 Item 서비스에만 있어 재고 목록과 같은 경로로 재고 행 전체의 부품을 읽고,
+ * 상태 계산과 부족 우선 정렬도 재고 목록과 같은 StockSummaryResponse 계산을 그대로 쓴다.
  */
 @Service
 @RequiredArgsConstructor
@@ -50,13 +51,15 @@ public class BranchLowStockDashboardService {
         List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(warehouseId, null);
         Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList());
 
-        // Item에서 찾지 못한 부품은 재고 목록과 같이 안전재고 0으로 판정하므로 현재고 0일 때만 무재고로 들어온다.
+        // 안전재고가 있는 무재고는 부족에 들고, 안전재고 0인 행은 현재고와 관계없이 부족이 아니다.
+        // Item에서 찾지 못한 부품은 재고 목록과 같이 안전재고 0으로 보므로 들어오지 않는다.
         List<StockSummaryResponse> lowStocks = rows.stream()
                 .map(row -> StockSummaryResponse.of(row, items.get(row.itemId())))
-                .filter(stock -> stock.status() == StockStatus.OUT_OF_STOCK || stock.status() == StockStatus.LOW)
+                .filter(stock -> StockStatus.isShortage(stock.currentQuantity(), stock.safetyQuantity()))
                 .sorted(ORDER)
                 .toList();
 
+        // 무재고 수는 부족 재고 중 현재고 0인 행이라 lowStockCount의 일부다.
         long outOfStockCount = lowStocks.stream()
                 .filter(stock -> stock.status() == StockStatus.OUT_OF_STOCK)
                 .count();

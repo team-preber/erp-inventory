@@ -75,13 +75,14 @@ public class BranchDashboardController {
             description = """
                     - 허용 권한: BRANCH_MANAGER, BRANCH_STAFF
                     - 인증 정보의 소속 지점 창고 재고 행만 조회한다. 비활성 창고면 빈 결과다
-                    - 재고 상태는 재고 목록(IV-01)과 같다. 현재고 0이면 OUT_OF_STOCK(안전재고가 0이어도), 현재고가 안전재고 미만이면 LOW다. 두 상태만 목록에 넣는다
-                    - lowStockCount는 LOW와 OUT_OF_STOCK을 합한 행 수(무재고 포함)이고, outOfStockCount는 OUT_OF_STOCK 행 수다. 재고 현황(IV-02)의 lowStockCount는 LOW만 세므로 값이 다르다
+                    - 부족 재고는 현재고가 안전재고 미만인 행이다. 재고 목록(IV-01)의 LOW 필터, 재고 현황(IV-02)의 lowStockCount와 같은 기준이다
+                    - 안전재고가 있는 무재고는 부족에 포함하고 status는 OUT_OF_STOCK이다. 안전재고가 0인 행은 무재고여도 부족이 아니다
+                    - lowStockCount는 부족 재고 행 수(무재고 포함)이고 items 개수와 같다. outOfStockCount는 그중 현재고 0인 행 수다
                     - 이 지점에 재고 행이 없는 부품은 세지 않는다
                     - 정렬은 IV-01 부족 우선 정렬과 같다. 무재고 먼저, 그다음 현재고/안전재고 비율 오름차순(안전재고 0은 같은 상태의 뒤), 동률은 재고 ID 오름차순
                     - last7DaysOutboundQuantity는 오늘 포함 최근 7일(서울 날짜) 이 창고의 현장 출고 수량 합이며 없으면 0이다
                     - 페이징 없이 전체 부족 재고를 내려 준다
-                    - 안전재고, 부품명, 단위는 Item 서비스에서 재고 행의 부품을 일괄 조회한다. 찾지 못한 부품은 안전재고 0으로 판정하고 부품명과 단위는 null이다
+                    - 안전재고, 부품명, 단위는 Item 서비스에서 재고 행의 부품을 일괄 조회한다. 찾지 못한 부품은 재고 목록과 같이 안전재고 0으로 보므로 부족 재고에 들지 않는다
                     """
     )
     @ApiResponse(responseCode = "200", description = "조회 성공")

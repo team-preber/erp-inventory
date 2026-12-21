@@ -81,11 +81,12 @@ class BranchLowStockDashboardServiceTest {
 
         private BranchLowStockDashboardResponse response;
 
-        // 상태, 비율, 재고 ID 동률, Item 못 찾음을 한 창고에 섞는다. 108, 109는 Item에 없다.
+        // 상태, 비율, 재고 ID 동률, 안전재고 0, Item 못 찾음을 한 창고에 섞는다. 108, 109는 Item에 없다.
         @BeforeEach
         void setUp() {
             givenRows(List.of(
                             row(12L, 102L, 5),
+                            row(19L, 110L, 0),
                             row(11L, 101L, 0),
                             row(14L, 104L, 10),
                             row(15L, 105L, 30),
@@ -101,7 +102,8 @@ class BranchLowStockDashboardServiceTest {
                             104L, item(104L, 10),
                             105L, item(105L, 10),
                             106L, item(106L, 0),
-                            107L, item(107L, 4)));
+                            107L, item(107L, 4),
+                            110L, item(110L, 5)));
             given(stockMovementRepository.sumFieldOutboundQuantitiesByItem(20L, LAST_7_DAYS_START, TOMORROW_START))
                     .willReturn(List.of(
                             new ItemOutboundQuantityQueryDto(101L, 6),
@@ -112,38 +114,43 @@ class BranchLowStockDashboardServiceTest {
         }
 
         @Test
-        @DisplayName("LOW와 OUT_OF_STOCK만 넣고 NORMAL, OVERSTOCK은 뺀다. 안전재고 0이어도 현재고 0이면 OUT_OF_STOCK이다")
-        void includesOnlyLowAndOutOfStock() {
+        @DisplayName("현재고가 안전재고 미만인 행만 넣는다. 안전재고가 있는 무재고는 OUT_OF_STOCK으로 들어가고 NORMAL, OVERSTOCK은 뺀다")
+        void includesOnlyShortage() {
             assertThat(response.items()).extracting(LowStockItemResponse::stockId, LowStockItemResponse::status)
                     .containsExactlyInAnyOrder(
                             tuple(11L, StockStatus.OUT_OF_STOCK),
-                            tuple(16L, StockStatus.OUT_OF_STOCK),
-                            tuple(18L, StockStatus.OUT_OF_STOCK),
+                            tuple(19L, StockStatus.OUT_OF_STOCK),
                             tuple(13L, StockStatus.LOW),
                             tuple(10L, StockStatus.LOW),
                             tuple(12L, StockStatus.LOW));
         }
 
         @Test
-        @DisplayName("lowStockCount는 무재고를 포함한 행 수, outOfStockCount는 무재고 행 수다")
-        void counts() {
-            assertThat(response.lowStockCount()).isEqualTo(6);
-            assertThat(response.outOfStockCount()).isEqualTo(3);
+        @DisplayName("안전재고 0이고 현재고 0인 행은 부족과 무재고 집계, 목록에서 모두 빠진다")
+        void excludesZeroSafetyOutOfStock() {
+            assertThat(response.items()).extracting(LowStockItemResponse::stockId).doesNotContain(16L);
+            assertThat(response.lowStockCount()).isEqualTo(response.items().size());
+            assertThat(response.outOfStockCount()).isEqualTo(2);
         }
 
         @Test
-        @DisplayName("무재고 먼저, 같은 상태는 현재고/안전재고 비율 오름차순이고 안전재고 0은 뒤, 동률은 재고 ID 오름차순이다")
+        @DisplayName("lowStockCount는 무재고를 포함한 부족 행 수, outOfStockCount는 그중 무재고 행 수다")
+        void counts() {
+            assertThat(response.lowStockCount()).isEqualTo(5);
+            assertThat(response.outOfStockCount()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("무재고 먼저, 같은 상태는 현재고/안전재고 비율 오름차순, 동률은 재고 ID 오름차순이다")
         void sortsByShortagePriority() {
             assertThat(response.items()).extracting(LowStockItemResponse::stockId)
-                    .containsExactly(11L, 16L, 18L, 13L, 10L, 12L);
+                    .containsExactly(11L, 19L, 13L, 10L, 12L);
         }
 
         @Test
-        @DisplayName("Item에서 찾지 못한 부품은 안전재고 0으로 판정하고 부품명과 단위는 null이다")
-        void leavesUnknownItemNull() {
-            assertThat(response.items()).filteredOn(item -> item.stockId() == 18L).singleElement()
-                    .isEqualTo(new LowStockItemResponse(18L, 109L, "SKU-109", null, null, 0, 0,
-                            StockStatus.OUT_OF_STOCK, 0));
+        @DisplayName("Item에서 찾지 못한 부품은 안전재고 0으로 보므로 무재고여도 부족 재고에 들지 않는다")
+        void excludesUnknownItem() {
+            assertThat(response.items()).extracting(LowStockItemResponse::itemId).doesNotContain(108L, 109L);
         }
 
         @Test
@@ -152,7 +159,7 @@ class BranchLowStockDashboardServiceTest {
             assertThat(response.items()).extracting(LowStockItemResponse::itemId,
                             LowStockItemResponse::last7DaysOutboundQuantity)
                     .containsExactly(
-                            tuple(101L, 6L), tuple(106L, 0L), tuple(109L, 0L),
+                            tuple(101L, 6L), tuple(110L, 0L),
                             tuple(103L, 0L), tuple(107L, 0L), tuple(102L, 3L));
         }
 
@@ -162,6 +169,17 @@ class BranchLowStockDashboardServiceTest {
             assertThat(response.items().getFirst()).isEqualTo(new LowStockItemResponse(11L, 101L, "SKU-101",
                     "부품101", "EA", 0, 20, StockStatus.OUT_OF_STOCK, 6));
         }
+    }
+
+    @Test
+    @DisplayName("안전재고 0인 무재고 행만 있으면 부족 수와 무재고 수 모두 0이고 목록은 비어 있다")
+    void excludesZeroSafetyOutOfStockFromCounts() {
+        givenRows(List.of(row(16L, 106L, 0)), Map.of(106L, item(106L, 0)));
+
+        BranchLowStockDashboardResponse response = service.getLowStocks(BRANCH_STAFF);
+
+        assertThat(response).isEqualTo(new BranchLowStockDashboardResponse(0, 0, List.of()));
+        verifyNoInteractions(stockMovementRepository);
     }
 
     @Test

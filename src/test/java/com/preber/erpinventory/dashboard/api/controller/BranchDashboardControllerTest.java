@@ -238,11 +238,11 @@ class BranchDashboardControllerTest {
         }
 
         @Test
-        @DisplayName("건수와 부족 재고 목록을 응답하고 찾지 못한 부품의 이름과 단위는 null 값으로 내려 준다")
+        @DisplayName("부족 수, 무재고 수와 부족 재고 목록을 응답한다")
         void returnsResponse() {
             given(branchLowStockDashboardService.getLowStocks(any())).willReturn(new BranchLowStockDashboardResponse(
                     2, 1, List.of(
-                            new LowStockItemResponse(5012L, 31L, "ENG-OIL", null, null, 0, 0,
+                            new LowStockItemResponse(5012L, 31L, "ENG-OIL", "엔진오일", "EA", 0, 20,
                                     StockStatus.OUT_OF_STOCK, 0),
                             new LowStockItemResponse(5013L, 32L, "BRK-PAD", "브레이크 패드", "SET", 3, 10,
                                     StockStatus.LOW, 6))));
@@ -255,8 +255,7 @@ class BranchDashboardControllerTest {
             assertThat(result).bodyJson().extractingPath("$.data.lowStockCount").isEqualTo(2);
             assertThat(result).bodyJson().extractingPath("$.data.outOfStockCount").isEqualTo(1);
             assertThat(result).bodyJson().extractingPath("$.data.items[0].status").isEqualTo("OUT_OF_STOCK");
-            assertThat(result).bodyJson().hasPathSatisfying("$.data.items[0].itemName",
-                    value -> assertThat(value).isNull());
+            assertThat(result).bodyJson().extractingPath("$.data.items[0].safetyQuantity").isEqualTo(20);
             assertThat(result).bodyJson().extractingPath("$.data.items[1].last7DaysOutboundQuantity").isEqualTo(6);
         }
 
