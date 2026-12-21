@@ -105,6 +105,20 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
                 .fetch();
     }
 
+    @Override
+    public List<ItemOutboundQuantityQueryDto> sumFieldOutboundQuantitiesByItem(Long warehouseId, Instant from,
+                                                                               Instant to) {
+        return queryFactory
+                .select(new QItemOutboundQuantityQueryDto(
+                        stock.itemId,
+                        stockMovement.deltaQuantity.negate().sumLong().coalesce(0L)))
+                .from(stockMovement)
+                .join(stockMovement.stock, stock)
+                .where(fieldOutboundOf(warehouseId, from, to))
+                .groupBy(stock.itemId)
+                .fetch();
+    }
+
     // 대시보드 현장 출고 대상. 등록 방식(바코드, 수동)과 관계없이 원천 유형이 FIELD_OUTBOUND인 이력이다.
     private BooleanExpression[] fieldOutboundOf(Long warehouseId, Instant from, Instant to) {
         return new BooleanExpression[] {

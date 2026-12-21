@@ -205,7 +205,7 @@ public class StockService {
     private static Comparator<StockSummaryResponse> orderOf(SortSpec<StockSortField> sort) {
         boolean ascending = sort.isAscending();
 
-        // 문자열에는 한국어 비교 규칙을 적용하고, 수량·상태·날짜는 각 타입의 순서로 비교한다.
+        // 문자열에는 한국어 비교 규칙을 적용하고, 수량, 상태, 날짜는 각 타입의 순서로 비교한다.
         Comparator<StockSummaryResponse> key = switch (sort.field()) {
             case ITEM_SKU -> keyOrder(StockSummaryResponse::itemSku, TEXT_ORDER, ascending);
             case ITEM_NAME -> keyOrder(StockSummaryResponse::itemName, TEXT_ORDER, ascending);
@@ -214,7 +214,9 @@ public class StockService {
             case SAFETY_QUANTITY -> keyOrder(StockSummaryResponse::safetyQuantity, Comparator.naturalOrder(), ascending);
             case STATUS -> keyOrder(StockSummaryResponse::status, Comparator.naturalOrder(), ascending);
             case LAST_ADJUSTED_AT -> keyOrder(StockSummaryResponse::lastAdjustedAt, Comparator.naturalOrder(), ascending);
-            case SHORTAGE_PRIORITY -> ascending ? shortagePriority() : shortagePriority().reversed();
+            case SHORTAGE_PRIORITY -> ascending
+                    ? StockSummaryResponse.shortagePriority()
+                    : StockSummaryResponse.shortagePriority().reversed();
         };
         Comparator<StockSummaryResponse> byId = Comparator.comparing(StockSummaryResponse::id);
         boolean idDescending = sort.field() == StockSortField.LAST_ADJUSTED_AT && !ascending;
@@ -238,19 +240,6 @@ public class StockService {
 
     private static boolean isShortage(StockSummaryResponse stock) {
         return StockStatus.isShortage(stock.currentQuantity(), stock.safetyQuantity());
-    }
-
-    // 부족 우선: 상태 순서(없음, 부족, 정상, 과잉) 다음 현재고/안전재고 비율 오름차순. 안전재고 0은 비율이 없어 같은 상태의 뒤다.
-    private static Comparator<StockSummaryResponse> shortagePriority() {
-        return Comparator.comparing(StockSummaryResponse::status)
-                .thenComparingDouble(StockService::safetyRatio);
-    }
-
-    private static double safetyRatio(StockSummaryResponse stock) {
-        if (stock.safetyQuantity() == 0) {
-            return Double.POSITIVE_INFINITY;
-        }
-        return (double) stock.currentQuantity() / stock.safetyQuantity();
     }
 
     // 범위 밖 페이지는 빈 content를 반환하고 전체 건수는 유지한다.

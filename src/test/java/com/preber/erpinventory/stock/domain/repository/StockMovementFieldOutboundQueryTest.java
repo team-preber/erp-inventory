@@ -21,6 +21,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +35,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.context.annotation.Import;
 
 /**
- * 지점 대시보드 현장 출고 집계와 목록 쿼리를 검증한다.
+ * 지점 대시보드 현장 출고 집계, 목록, 부품별 수량 합 쿼리를 검증한다.
  * 테스트마다 새 창고를 만들고 그 창고로 조회해 공유 DB의 다른 테스트 데이터가 결과에 섞이지 않게 한다.
  */
 @DataJpaTest
@@ -192,5 +194,53 @@ class StockMovementFieldOutboundQueryTest {
             assertThat(movement.getStock().getItemId()).isEqualTo(1L);
             assertThat(movement.getStock().getItemSku()).isEqualTo("SKU-1");
         });
+    }
+
+    @Nested
+    @DisplayName("부품별 현장 출고 수량 합")
+    class QuantitiesByItem {
+
+        private Map<Long, Long> quantities() {
+            return stockMovementRepository.sumFieldOutboundQuantitiesByItem(gangnam.getId(), FROM, TO).stream()
+                    .collect(Collectors.toMap(ItemOutboundQuantityQueryDto::itemId,
+                            ItemOutboundQuantityQueryDto::quantity));
+        }
+
+        @Test
+        @DisplayName("작업 번호와 관계없이 부품 ID별로 출고 수량을 양수로 더한다")
+        void sumsByItem() {
+            Instant at = FROM.plusSeconds(3600);
+            saveFieldOutbound(gangnamItem1, "WO-0001", -2, at);
+            saveFieldOutbound(gangnamItem1, "WO-0002", -3, at.plusSeconds(60));
+            saveFieldOutbound(gangnamItem2, "WO-0002", -4, at.plusSeconds(60));
+            flushAndClear();
+
+            assertThat(quantities()).isEqualTo(Map.of(1L, 5L, 2L, 4L));
+        }
+
+        @Test
+        @DisplayName("시작 시각 00:00은 포함하고 다음 날 00:00과 그 이전 시각은 제외한다")
+        void includesStartAndExcludesEnd() {
+            saveFieldOutbound(gangnamItem1, "WO-START", -1, FROM);
+            saveFieldOutbound(gangnamItem1, "WO-LAST", -2, TO.minusSeconds(1));
+            saveFieldOutbound(gangnamItem1, "WO-BEFORE", -10, FROM.minusSeconds(1));
+            saveFieldOutbound(gangnamItem2, "WO-END", -10, TO);
+            flushAndClear();
+
+            assertThat(quantities()).isEqualTo(Map.of(1L, 3L));
+        }
+
+        @Test
+        @DisplayName("다른 창고의 현장 출고와 원천 유형이 FIELD_OUTBOUND가 아닌 이력은 더하지 않는다")
+        void excludesOtherWarehouseAndReferenceTypes() {
+            Instant at = FROM.plusSeconds(3600);
+            saveFieldOutbound(gangnamItem1, "WO-0001", -1, at);
+            saveFieldOutbound(seochoItem1, "WO-0002", -7, at);
+            save(movement(gangnamItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, -2), at);
+            save(movement(gangnamItem2, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, -1), at);
+            flushAndClear();
+
+            assertThat(quantities()).isEqualTo(Map.of(1L, 1L));
+        }
     }
 }

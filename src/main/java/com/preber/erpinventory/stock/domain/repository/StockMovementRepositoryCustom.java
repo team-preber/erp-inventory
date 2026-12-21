@@ -25,4 +25,7 @@ public interface StockMovementRepositoryCustom {
 
     // 창고의 현장 출고 이력을 재고와 함께 기록 시각, ID 내림차순으로 limit건 가져온다. 기간은 from 이상, to 미만이다.
     List<StockMovement> findFieldOutbounds(Long warehouseId, Instant from, Instant to, int limit);
+
+    // 창고의 현장 출고 수량을 부품별로 더한다. 기간은 from 이상, to 미만이며 이력이 없는 부품은 결과에 없다.
+    List<ItemOutboundQuantityQueryDto> sumFieldOutboundQuantitiesByItem(Long warehouseId, Instant from, Instant to);
 }

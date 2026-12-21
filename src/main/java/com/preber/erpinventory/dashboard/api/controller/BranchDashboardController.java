@@ -3,7 +3,9 @@ package com.preber.erpinventory.dashboard.api.controller;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.dashboard.api.dto.request.DashboardPeriod;
 import com.preber.erpinventory.dashboard.api.dto.response.BranchFieldOutboundDashboardResponse;
+import com.preber.erpinventory.dashboard.api.dto.response.BranchLowStockDashboardResponse;
 import com.preber.erpinventory.dashboard.application.service.BranchFieldOutboundDashboardService;
+import com.preber.erpinventory.dashboard.application.service.BranchLowStockDashboardService;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.BranchRoles;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class BranchDashboardController {
 
     private final BranchFieldOutboundDashboardService branchFieldOutboundDashboardService;
+    private final BranchLowStockDashboardService branchLowStockDashboardService;
 
     @Operation(
             summary = "지점 대시보드 현장 출고 내역 조회",
@@ -65,5 +68,30 @@ public class BranchDashboardController {
             @RequestParam(defaultValue = "TODAY") DashboardPeriod period,
             @AuthenticationPrincipal Jwt jwt) {
         return ErpResponse.ok(branchFieldOutboundDashboardService.getFieldOutbounds(period, AuthenticatedUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "지점 대시보드 부족 재고 조회",
+            description = """
+                    - 허용 권한: BRANCH_MANAGER, BRANCH_STAFF
+                    - 인증 정보의 소속 지점 창고 재고 행만 조회한다. 비활성 창고면 빈 결과다
+                    - 부족 재고는 현재고가 안전재고 미만인 행이다. 재고 목록(IV-01)의 LOW 필터, 재고 현황(IV-02)의 lowStockCount와 같은 기준이다
+                    - 안전재고가 있는 무재고는 부족에 포함하고 status는 OUT_OF_STOCK이다. 안전재고가 0인 행은 무재고여도 부족이 아니다
+                    - lowStockCount는 부족 재고 행 수(무재고 포함)이고 items 개수와 같다. outOfStockCount는 그중 현재고 0인 행 수다
+                    - 이 지점에 재고 행이 없는 부품은 세지 않는다
+                    - 정렬은 IV-01 부족 우선 정렬과 같다. 무재고 먼저, 그다음 현재고/안전재고 비율 오름차순(안전재고 0은 같은 상태의 뒤), 동률은 재고 ID 오름차순
+                    - last7DaysOutboundQuantity는 오늘 포함 최근 7일(서울 날짜) 이 창고의 현장 출고 수량 합이며 없으면 0이다
+                    - 페이징 없이 전체 부족 재고를 내려 준다
+                    - 안전재고, 부품명, 단위는 Item 서비스에서 재고 행의 부품을 일괄 조회한다. 찾지 못한 부품은 재고 목록과 같이 안전재고 0으로 보므로 부족 재고에 들지 않는다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 허용 권한에 없는 역할")
+    @ApiResponse(responseCode = "404", description = "BRANCH_WAREHOUSE_NOT_FOUND: 지점 역할의 인증 정보에 소속 창고 ID가 없음")
+    @ApiResponse(responseCode = "503", description = "ITEM_SERVICE_UNAVAILABLE: Item 서비스 응답 실패")
+    @BranchRoles
+    @GetMapping("/low-stocks")
+    public ErpResponse<BranchLowStockDashboardResponse> getLowStocks(@AuthenticationPrincipal Jwt jwt) {
+        return ErpResponse.ok(branchLowStockDashboardService.getLowStocks(AuthenticatedUser.from(jwt)));
     }
 }
