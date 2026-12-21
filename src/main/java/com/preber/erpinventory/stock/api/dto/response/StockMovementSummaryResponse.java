@@ -2,6 +2,7 @@ package com.preber.erpinventory.stock.api.dto.response;
 
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
+import com.preber.erpinventory.stock.domain.repository.StockMovementSummaryQueryDto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
@@ -47,6 +48,13 @@ public record StockMovementSummaryResponse(
                 movement.getDeltaQuantity(),
                 movement.getReferenceNumber(),
                 movement.getCreatedAt(),
+                dayMovementCount);
+    }
+
+    public static StockMovementSummaryResponse of(StockMovementSummaryQueryDto movement, Long dayMovementCount) {
+        return new StockMovementSummaryResponse(movement.id(), movement.itemSku(), movement.itemName(),
+                movement.warehouseName(), StockMovementResponseType.of(movement.movementType(), movement.referenceType(),
+                movement.deltaQuantity()), movement.deltaQuantity(), movement.referenceNumber(), movement.createdAt(),
                 dayMovementCount);
     }
 }

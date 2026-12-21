@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.preber.erpcommon.querydsl.autoconfigure.ErpQuerydslAutoConfiguration;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.web.request.SortParser;
+import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpinventory.global.config.JpaAuditingConfig;
 import com.preber.erpinventory.global.jpa.ConstraintViolations;
 import com.preber.erpinventory.stock.domain.model.Stock;
@@ -20,18 +22,27 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -45,6 +56,9 @@ class StockRepositoryTest {
 
     @Autowired
     private StockMovementRepository stockMovementRepository;
+
+    @Autowired
+    private ItemSnapshotRepository itemSnapshotRepository;
 
     @Autowired
     private WarehouseRepository warehouseRepository;
@@ -86,6 +100,10 @@ class StockRepositoryTest {
     private void flushAndClear() {
         entityManager.flush();
         entityManager.clear();
+    }
+
+    private void snapshot(long itemId, String name, long safety, boolean active) {
+        itemSnapshotRepository.upsertUnlessOlder(itemId, name, safety, active, 1, Instant.parse("2026-12-03T00:00:00Z"));
     }
 
     @Nested
@@ -141,6 +159,204 @@ class StockRepositoryTest {
         }
     }
 
+    @Nested
+    @DisplayName("스냅샷을 조인하는 재고 목록 조회")
+    class SearchWithSnapshot {
+
+        private List<Long> ids;
+        private StockSearchCondition all;
+
+        @BeforeEach
+        void seed() {
+            Stock first = stockRepository.save(stock(seoul, 10L, "ENG-OIL-01", 0));
+            Stock second = stockRepository.save(stock(seoul, 11L, "BRK-PAD-01", 30));
+            Stock third = stockRepository.save(stock(seoul, 12L, "FLT-AIR-01", 300));
+            Stock fourth = stockRepository.save(stock(gangnam, 10L, "ENG-OIL-01", 50));
+            Stock fifth = stockRepository.save(stock(gangnam, 99L, "OLD-PART-99", 5));
+            save(closed, 10L, 0);
+            ids = List.of(first.getId(), second.getId(), third.getId(), fourth.getId(), fifth.getId());
+            all = new StockSearchCondition(null, List.of(seoul.getId(), gangnam.getId(), closed.getId()), null, null);
+            saveMovement(second, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT,
+                    Instant.parse("2026-12-01T00:00:00Z"));
+            saveMovement(third, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT,
+                    Instant.parse("2026-12-03T00:00:00Z"));
+            saveMovement(fourth, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT,
+                    Instant.parse("2026-12-02T00:00:00Z"));
+            saveMovement(fourth, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT,
+                    Instant.parse("2026-12-03T00:00:00Z"));
+            saveMovement(first, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
+                    Instant.parse("2026-12-04T00:00:00Z"));
+            flushAndClear();
+            snapshot(10L, "엔진오일", 50, true);
+            snapshot(11L, "브레이크 패드", 40, true);
+            snapshot(12L, "에어필터", 100, false);
+        }
+
+        static Stream<Arguments> sortCases() {
+            return Stream.of(
+                    Arguments.of("itemSku,asc", List.of(2, 1, 4, 3, 5)),
+                    Arguments.of("itemSku,desc", List.of(5, 3, 1, 4, 2)),
+                    Arguments.of("itemName,asc", List.of(2, 3, 1, 4, 5)),
+                    Arguments.of("itemName,desc", List.of(1, 4, 3, 2, 5)),
+                    Arguments.of("warehouseName,asc", List.of(4, 5, 1, 2, 3)),
+                    Arguments.of("warehouseName,desc", List.of(1, 2, 3, 4, 5)),
+                    Arguments.of("currentQuantity,asc", List.of(1, 5, 2, 4, 3)),
+                    Arguments.of("currentQuantity,desc", List.of(3, 4, 2, 5, 1)),
+                    Arguments.of("safetyQuantity,asc", List.of(5, 2, 1, 4, 3)),
+                    Arguments.of("safetyQuantity,desc", List.of(3, 1, 4, 2, 5)),
+                    Arguments.of("status,asc", List.of(1, 2, 4, 5, 3)),
+                    Arguments.of("status,desc", List.of(3, 4, 5, 2, 1)),
+                    Arguments.of("lastAdjustedAt,asc", List.of(2, 3, 4, 1, 5)),
+                    Arguments.of("lastAdjustedAt,desc", List.of(4, 3, 2, 5, 1)),
+                    Arguments.of("shortagePriority,asc", List.of(1, 2, 4, 5, 3)),
+                    Arguments.of("shortagePriority,desc", List.of(3, 5, 4, 2, 1)));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("sortCases")
+        @DisplayName("모든 정렬의 첫 번째, 두 번째, 마지막, 범위 밖 페이지에 동일한 전체 건수와 기존 순서를 적용한다")
+        void sortsAndPages(String sortKey, List<Integer> order) {
+            List<Long> expectedIds = order.stream().map(i -> ids.get(i - 1)).toList();
+            SortSpec<StockSortField> sort = SortParser.parse(sortKey, StockSortField.class, StockSortField.ITEM_NAME);
+
+            for (int page = 0; page < 4; page++) {
+                Page<StockSummaryQueryDto> result = stockRepository.search(all, sort, PageRequest.of(page, 2));
+                List<Long> expectedPage = expectedIds.stream().skip(page * 2L).limit(2L).toList();
+                assertThat(result.getTotalElements()).isEqualTo(5);
+                assertThat(result.getContent()).as("정렬 %s 페이지 %s", sortKey, page)
+                        .extracting(StockSummaryQueryDto::id).containsExactlyElementsOf(expectedPage);
+            }
+        }
+
+        @Test
+        @DisplayName("부품명과 안전재고를 스냅샷에서 가져오며 스냅샷이 없는 재고 행도 포함한다")
+        void findsMissingAndInactiveItems() {
+            Page<StockSummaryQueryDto> result = search(all, null, 10);
+
+            assertThat(result.getContent()).extracting(StockSummaryQueryDto::id)
+                    .containsExactly(ids.get(1), ids.get(2), ids.get(0), ids.get(3), ids.get(4));
+            StockSummaryQueryDto missing = result.getContent().getLast();
+            assertThat(missing.itemName()).isNull();
+            assertThat(missing.safetyQuantity()).isZero();
+            StockSummaryQueryDto adjusted = result.getContent().get(3);
+            assertThat(adjusted.itemName()).isEqualTo("엔진오일");
+            assertThat(adjusted.safetyQuantity()).isEqualTo(50);
+            assertThat(adjusted.lastAdjustedAt()).isEqualTo(Instant.parse("2026-12-03T00:00:00Z"));
+            assertThat(result.getContent().get(2).lastAdjustedAt()).isNull();
+        }
+
+        @Test
+        @DisplayName("부족 필터는 안전재고가 있는 무재고를 포함하며 검색 및 창고 범위와 함께 적용한다")
+        void appliesCombinedFilters() {
+            Page<StockSummaryQueryDto> low = search(
+                    new StockSearchCondition(seoul.getId(), all.warehouseIds(), "01", StockStatusFilter.LOW), null, 10);
+            assertThat(low.getContent()).extracting(StockSummaryQueryDto::id).containsExactly(ids.get(1), ids.get(0));
+            assertThat(search(new StockSearchCondition(gangnam.getId(), all.warehouseIds(), "엔진오일", StockStatusFilter.LOW),
+                    null, 10)).isEmpty();
+
+            Page<StockSummaryQueryDto> normal = search(
+                    new StockSearchCondition(null, all.warehouseIds(), "eng-oil", StockStatusFilter.NORMAL), null, 10);
+            assertThat(normal.getContent()).extracting(StockSummaryQueryDto::id).containsExactly(ids.get(3));
+        }
+
+        @Test
+        @DisplayName("안전재고 0인 양수 재고와 정확히 2.5배인 재고는 정상이고 안전재고 0인 무재고는 부족에 포함하지 않는다")
+        void preservesStatusBoundaries() {
+            Warehouse branch = warehouseRepository.findById(gangnam.getId()).orElseThrow();
+            Stock zeroSafety = stockRepository.save(stock(branch, 51L, "EDGE-51", 10));
+            Stock zeroStock = stockRepository.save(stock(branch, 52L, "EDGE-52", 0));
+            Stock exactRatio = stockRepository.save(stock(branch, 53L, "EDGE-53", 25));
+            Stock overstock = stockRepository.save(stock(branch, 54L, "EDGE-54", 26));
+            flushAndClear();
+            snapshot(51L, "A", 0, true);
+            snapshot(52L, "B", 0, true);
+            snapshot(53L, "C", 10, true);
+            snapshot(54L, "D", 10, true);
+
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "EDGE", StockStatusFilter.NORMAL), null, 10))
+                    .extracting(StockSummaryQueryDto::id).containsExactly(zeroSafety.getId(), exactRatio.getId());
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "EDGE", StockStatusFilter.OUT_OF_STOCK), null, 10))
+                    .extracting(StockSummaryQueryDto::id).containsExactly(zeroStock.getId());
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "EDGE", StockStatusFilter.OVERSTOCK), null, 10))
+                    .extracting(StockSummaryQueryDto::id).containsExactly(overstock.getId());
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "EDGE", StockStatusFilter.LOW), null, 10))
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("검색어의 퍼센트와 밑줄은 와일드카드로 처리하지 않는다")
+        void searchesLiteralWildcardCharacters() {
+            entityManager.clear();
+            Warehouse branch = warehouseRepository.findById(gangnam.getId()).orElseThrow();
+            Stock percent = stockRepository.save(stock(branch, 41L, "A%_B", 1));
+            stockRepository.save(stock(branch, 42L, "AXYB", 1));
+            flushAndClear();
+            snapshot(41L, "100%필터", 1, true);
+            snapshot(42L, "100X필터", 1, true);
+
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "%_", null), null, 10))
+                    .extracting(StockSummaryQueryDto::id).containsExactly(percent.getId());
+            assertThat(search(new StockSearchCondition(branch.getId(), null, "100%", null), null, 10))
+                    .extracting(StockSummaryQueryDto::id).containsExactly(percent.getId());
+        }
+
+        private Page<StockSummaryQueryDto> search(StockSearchCondition condition, String sortKey, int size) {
+            return stockRepository.search(condition, SortParser.parse(sortKey, StockSortField.class, StockSortField.ITEM_NAME),
+                    PageRequest.of(0, size));
+        }
+    }
+
+    @Test
+    @DisplayName("부품 코드, 부품명 및 창고명은 DB의 한국어 정렬로 가나다순 정렬한다")
+    void sortsTextByKoreanCollation() {
+        List<String> texts = List.of("다람쥐", "가방", "하늘", "나무", "가나");
+        List<Long> warehouseIds = new ArrayList<>();
+        Map<String, Long> stockIds = new HashMap<>();
+        for (int i = 0; i < texts.size(); i++) {
+            String text = texts.get(i);
+            Warehouse site = warehouseRepository.save(hq(uniqueCode(), text));
+            warehouseIds.add(site.getId());
+            stockIds.put(text, stockRepository.save(stock(site, 100L + i, text, 10)).getId());
+            snapshot(100L + i, text, 5, true);
+        }
+        flushAndClear();
+        List<Long> ascending = Stream.of("가나", "가방", "나무", "다람쥐", "하늘").map(stockIds::get).toList();
+
+        StockSearchCondition condition = new StockSearchCondition(null, warehouseIds, null, null);
+        for (String field : List.of("itemSku", "itemName", "warehouseName")) {
+            for (String direction : List.of("asc", "desc")) {
+                SortSpec<StockSortField> sort = SortParser.parse(field + "," + direction, StockSortField.class, StockSortField.ITEM_NAME);
+                assertThat(stockRepository.search(condition, sort, PageRequest.of(0, 50)))
+                        .as("가나다순 정렬 %s,%s", field, direction).extracting(StockSummaryQueryDto::id)
+                        .containsExactlyElementsOf(direction.equals("asc") ? ascending : ascending.reversed());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("현황은 활성 창고에 재고가 있는 활성 부품 종류와 창고별 부족과 무재고를 집계한다")
+    void aggregatesOverviewFromActiveWarehouseRows() {
+        save(seoul, 10L, 0);
+        save(gangnam, 10L, 8);
+        save(seoul, 11L, 5);
+        save(gangnam, 12L, 0);
+        save(gangnam, 13L, 0);
+        save(closed, 14L, 0);
+        flushAndClear();
+        snapshot(10L, "A", 10, true);
+        snapshot(11L, "B", 10, false);
+        snapshot(12L, "C", 0, true);
+        snapshot(14L, "D", 10, true);
+        snapshot(15L, "재고 미등록", 10, true);
+
+        assertThat(stockRepository.aggregateActiveWarehouseStocks(null))
+                .isEqualTo(new StockOverviewQueryDto(2, 3, 3));
+        assertThat(stockRepository.aggregateActiveWarehouseStocks(gangnam.getId()))
+                .isEqualTo(new StockOverviewQueryDto(2, 1, 2));
+        assertThat(stockRepository.aggregateActiveWarehouseStocks(closed.getId()))
+                .isEqualTo(new StockOverviewQueryDto(0, 0, 0));
+    }
+
     @Test
     @DisplayName("부품의 활성 창고 재고를 창고와 함께 창고 ID 순서로 찾는다")
     void findActiveWarehouseStocksOfItem() {
@@ -158,21 +374,6 @@ class StockRepositoryTest {
 
         assertThat(all).extracting(stock -> stock.getWarehouse().getName()).containsExactly("서울 창고", "강남지점");
         assertThat(scoped).extracting(stock -> stock.getWarehouse().getId()).containsExactly(gangnam.getId());
-    }
-
-    @Test
-    @DisplayName("범위 창고의 부품 ID별 저장된 부품 코드를 비활성 창고까지 포함해 찾는다")
-    void findItemSkus() {
-        save(closed, 1L, 0);
-        save(closed, 2L, 0);
-        save(seoul, 1L, 0);
-        flushAndClear();
-
-        assertThat(stockRepository.findItemSkus(closed.getId())).containsExactlyInAnyOrder(
-                new StockItemSkuQueryDto(1L, "SKU-1"), new StockItemSkuQueryDto(2L, "SKU-2"));
-        assertThat(stockRepository.findItemSkus(null))
-                .contains(new StockItemSkuQueryDto(1L, "SKU-1"), new StockItemSkuQueryDto(2L, "SKU-2"))
-                .doesNotHaveDuplicates();
     }
 
     @Test

@@ -4,8 +4,6 @@ import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.dashboard.api.dto.response.DashboardOverviewResponse;
 import com.preber.erpinventory.dashboard.exception.DashboardErrorCode;
 import com.preber.erpinventory.dashboard.exception.DashboardException;
-import com.preber.erpinventory.dashboard.infra.client.item.ItemCountClient;
-import com.preber.erpinventory.dashboard.infra.client.item.dto.response.ItemActiveCountResponse;
 import com.preber.erpinventory.dashboard.infra.client.procurement.PurchaseOrderOverviewClient;
 import com.preber.erpinventory.dashboard.infra.client.procurement.dto.response.PurchaseOrderOverviewResponse;
 import com.preber.erpinventory.dashboard.infra.client.sales.SalesOrderOverviewClient;
@@ -13,7 +11,7 @@ import com.preber.erpinventory.dashboard.infra.client.sales.dto.response.SalesOr
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.application.service.StockService;
-import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.stock.domain.repository.ItemSnapshotRepository;
 import feign.FeignException;
 import jakarta.annotation.PreDestroy;
 import java.util.concurrent.CompletableFuture;
@@ -31,7 +29,7 @@ import org.springframework.transaction.TransactionException;
 /**
  * 본사 대시보드 KPI를 모은다. 집계 규칙은 각 서비스의 기존 API를 그대로 쓰고 여기서는 응답을 펼치기만 한다.
  * 한 서비스가 실패해도 나머지 KPI는 보여 주도록 실패한 서비스의 값만 null로 두고, 모두 실패하면 503이다.
- * 이 서비스는 트랜잭션을 열지 않는다. 재고 현황은 IV-02와 같은 StockService 트랜잭션에서 읽으며, 그 안에서 Item을 호출하는 동안 커넥션을 쓴다.
+ * 이 서비스는 트랜잭션을 열지 않는다. 활성 부품 수와 재고 현황은 Inventory DB의 부품 스냅샷으로 집계하고 Item을 호출하지 않는다.
  */
 @Slf4j
 @Service
@@ -39,14 +37,15 @@ import org.springframework.transaction.TransactionException;
 public class DashboardOverviewService {
 
     private final StockService stockService;
-    private final ItemCountClient itemCountClient;
     private final PurchaseOrderOverviewClient purchaseOrderOverviewClient;
     private final SalesOrderOverviewClient salesOrderOverviewClient;
+    private final ItemSnapshotRepository itemSnapshotRepository;
 
-    // 네 조회를 병렬로 보낸다. Feign은 실행 스레드의 보안 문맥에서 토큰을 꺼내므로 요청 스레드의 보안 문맥을 작업 스레드에 넘긴다.
+    // 네 조회를 병렬로 보낸다. 구매 주문과 발주는 Feign으로 부르고, Feign은 실행 스레드의 보안 문맥에서 토큰을 꺼내므로 요청 스레드의 보안 문맥을 작업 스레드에 넘긴다.
     private final ExecutorService executor =
             new DelegatingSecurityContextExecutorService(Executors.newVirtualThreadPerTaskExecutor());
 
+    // 본사 대시보드 KPI 통합 조회 (DA-01)
     public DashboardOverviewResponse getOverview(AuthenticatedUser user) {
         CompletableFuture<Long> activeItemCount = supply(this::readActiveItemCount);
         CompletableFuture<StockOverviewResponse> stock = supply(() -> readStockOverview(user));
@@ -70,21 +69,17 @@ public class DashboardOverviewService {
 
     private Long readActiveItemCount() {
         try {
-            ItemActiveCountResponse response = dataOf(itemCountClient.countActiveItems());
-            return response == null ? null : response.activeCount();
-        } catch (FeignException exception) {
+            return itemSnapshotRepository.countByActiveTrue();
+        } catch (DataAccessException | TransactionException exception) {
             log.warn("대시보드 활성 부품 수 조회에 실패했습니다.", exception);
             return null;
         }
     }
 
-    // 재고 DB 조회가 실패하거나, 부족과 무재고 판정에 필요한 Item 안전재고를 못 읽으면 재고 값은 null이다.
-    // Item 실패 로그는 StockItemReader가 남긴다.
+    // 재고 DB 조회가 실패하면 재고 값은 null이다.
     private StockOverviewResponse readStockOverview(AuthenticatedUser user) {
         try {
             return stockService.getOverview(user);
-        } catch (StockException exception) {
-            return null;
         } catch (DataAccessException | TransactionException exception) {
             log.warn("대시보드 재고 KPI 조회에 실패했습니다.", exception);
             return null;
