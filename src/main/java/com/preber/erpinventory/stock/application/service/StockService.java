@@ -92,7 +92,7 @@ public class StockService {
         List<StockSummaryResponse> stocks = rows.stream()
                 .filter(row -> matchesKeyword(row.itemSku(), items.get(row.itemId()), keyword))
                 .map(row -> StockSummaryResponse.of(row, items.get(row.itemId())))
-                .filter(stock -> request.status() == null || stock.status() == request.status())
+                .filter(stock -> matchesStatus(stock, request.status()))
                 .sorted(orderOf(sort))
                 .toList();
 
@@ -119,8 +119,8 @@ public class StockService {
                 .filter(itemId -> items.containsKey(itemId) && items.get(itemId).active())
                 .count();
 
-        // 부족과 품절은 창고별 재고 행을 각각 센다.
-        long lowStockCount = stocks.stream().filter(stock -> stock.status() == StockStatus.LOW).count();
+        // 부족과 품절은 창고별 재고 행을 각각 센다. 부족은 현재고가 안전재고 미만인 행이라 안전재고가 있는 무재고 행도 포함한다.
+        long lowStockCount = stocks.stream().filter(StockService::isShortage).count();
         long outOfStockCount = stocks.stream().filter(stock -> stock.status() == StockStatus.OUT_OF_STOCK).count();
 
         return StockOverviewResponse.of(totalSkuCount, lowStockCount, outOfStockCount,
@@ -228,6 +228,18 @@ public class StockService {
                                                                   Comparator<T> order, boolean ascending) {
         // 값의 정렬 방향을 정한 뒤 nullsLast를 적용해 내림차순에서도 null을 마지막에 둔다.
         return Comparator.comparing(key, Comparator.nullsLast(ascending ? order : order.reversed()));
+    }
+
+    // 부족(LOW) 필터는 현재고가 안전재고 미만인 행을 돌려줘 안전재고가 있는 무재고도 포함한다. 나머지 상태는 같은 상태만 남긴다.
+    private static boolean matchesStatus(StockSummaryResponse stock, StockStatus filter) {
+        if (filter == null) {
+            return true;
+        }
+        return filter == StockStatus.LOW ? isShortage(stock) : stock.status() == filter;
+    }
+
+    private static boolean isShortage(StockSummaryResponse stock) {
+        return StockStatus.isShortage(stock.currentQuantity(), stock.safetyQuantity());
     }
 
     // 범위 밖 페이지는 빈 content를 반환하고 전체 건수는 유지한다.
