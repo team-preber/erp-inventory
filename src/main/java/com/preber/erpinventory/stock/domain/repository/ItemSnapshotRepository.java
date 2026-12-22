@@ -16,17 +16,22 @@ public interface ItemSnapshotRepository extends JpaRepository<ItemSnapshot, Long
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
-            INSERT INTO item_snapshots (item_id, item_name, safety_quantity, active, source_version, synced_at)
-            VALUES (:itemId, :itemName, :safetyQuantity, :active, :sourceVersion, :syncedAt)
+            INSERT INTO item_snapshots (item_id, sku, item_name, category_id, safety_quantity,
+                                        active, source_version, synced_at)
+            VALUES (:itemId, :sku, :itemName, :categoryId, :safetyQuantity,
+                    :active, :sourceVersion, :syncedAt)
             ON CONFLICT (item_id) DO UPDATE SET
+                sku = EXCLUDED.sku,
                 item_name = EXCLUDED.item_name,
+                category_id = EXCLUDED.category_id,
                 safety_quantity = EXCLUDED.safety_quantity,
                 active = EXCLUDED.active,
                 source_version = EXCLUDED.source_version,
                 synced_at = EXCLUDED.synced_at
             WHERE item_snapshots.source_version <= EXCLUDED.source_version
             """, nativeQuery = true)
-    int upsertUnlessOlder(@Param("itemId") long itemId, @Param("itemName") String itemName,
+    int upsertUnlessOlder(@Param("itemId") long itemId, @Param("sku") String sku, @Param("itemName") String itemName,
+                          @Param("categoryId") Long categoryId,
                           @Param("safetyQuantity") long safetyQuantity, @Param("active") boolean active,
                           @Param("sourceVersion") long sourceVersion, @Param("syncedAt") Instant syncedAt);
 }

@@ -142,15 +142,15 @@ class StockMovementRepositoryTest {
 
     // 부품명 정렬용 스냅샷. 2번 부품이 1번보다 앞선다. 공유 DB에 남은 스냅샷보다 높은 버전으로 덮어쓴다.
     private void snapshotsForNameOrder() {
-        itemSnapshotRepository.upsertUnlessOlder(1L, "나사", 10L, true, 1_000_000L, DAY_1);
-        itemSnapshotRepository.upsertUnlessOlder(2L, "가스켓", 10L, true, 1_000_000L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "나사", null, 10L, true, 1_000_000L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "가스켓", null, 10L, true, 1_000_000L, DAY_1);
     }
 
     @Test
     @DisplayName("스냅샷 부품명 정렬은 이름 동률을 이력 ID로 정렬하고 없는 부품명은 양방향 모두 마지막이다")
     void sortsBySnapshotNameAndKeepsMissingItems() {
-        itemSnapshotRepository.upsertUnlessOlder(1L, "오일", 10L, true, 1L, DAY_1);
-        itemSnapshotRepository.upsertUnlessOlder(2L, "오일", 20L, false, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "오일", null, 10L, true, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "오일", null, 20L, false, 1L, DAY_1);
         Stock unknown = stockRepository.save(stock(seoul, 3L, "OLD%SKU"));
         StockMovement first = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
         StockMovement second = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
@@ -178,9 +178,9 @@ class StockMovementRepositoryTest {
     @Test
     @DisplayName("스냅샷 이름 변경은 과거 이력에도 적용되며 서울 날짜별 검색 건수를 일괄 조회한다")
     void countsSnapshotSearchBySeoulDay() {
-        itemSnapshotRepository.upsertUnlessOlder(1L, "기존 이름", 10L, true, 1L, DAY_1);
-        itemSnapshotRepository.upsertUnlessOlder(1L, "엔진오일", 10L, true, 2L, DAY_2);
-        itemSnapshotRepository.upsertUnlessOlder(2L, "브레이크", 10L, true, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "기존 이름", null, 10L, true, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "엔진오일", null, 10L, true, 2L, DAY_2);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "브레이크", null, 10L, true, 1L, DAY_1);
         Instant beforeMidnight = Instant.parse("2026-12-01T14:59:59Z");
         Instant midnight = Instant.parse("2026-12-01T15:00:00Z");
         save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, beforeMidnight);

@@ -19,6 +19,7 @@ import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.JPQLSubQuery;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -176,6 +177,76 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
                         warehouseIdEq(scopeWarehouseId),
                         warehouseIdIn(warehouseIds))
                 .fetch();
+    }
+
+    @Override
+    public List<StockItemOptionQueryDto> searchItemOptions(StockItemOptionCondition condition, boolean ascending,
+                                                           Pageable pageable) {
+        NumberExpression<Long> quantity = stock.currentQuantity.coalesce(0L);
+        NumberExpression<Integer> unstockedLast = new CaseBuilder().when(stock.id.isNull()).then(1).otherwise(0);
+        NumberExpression<Integer> zeroSafetyLast = new CaseBuilder()
+                .when(itemSnapshot.safetyQuantity.eq(0L)).then(1).otherwise(0);
+        // 안전재고 0은 앞 정렬 키로 이미 묶었으므로 비율은 비워 둔다.
+        NumberExpression<BigDecimal> ratio = Expressions.numberTemplate(BigDecimal.class,
+                "cast({0} as BigDecimal) / nullif({1}, 0)", quantity, itemSnapshot.safetyQuantity);
+
+        // 재고 행이 없는 부품은 방향과 관계없이 뒤로, 안전재고 0은 각 묶음의 끝으로 보내고 비율이 같으면 부품 ID 순서다.
+        return withWarehouseStock(queryFactory.select(new QStockItemOptionQueryDto(
+                itemSnapshot.itemId, itemSnapshot.categoryId,
+                new CaseBuilder().when(stock.id.isNotNull()).then(true).otherwise(false),
+                quantity, itemSnapshot.safetyQuantity)), condition.warehouseId())
+                .where(itemOptionConditionsOf(condition))
+                .where(condition.shortageOnly() ? itemOptionShortage() : null)
+                .orderBy(unstockedLast.asc(), zeroSafetyLast.asc(), ascending ? ratio.asc() : ratio.desc(),
+                        itemSnapshot.itemId.asc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+    }
+
+    @Override
+    public StockItemOptionCountQueryDto countItemOptions(StockItemOptionCondition condition) {
+        NumberExpression<Long> shortage = new CaseBuilder()
+                .when(itemOptionShortage()).then(itemSnapshot.itemId).otherwise(Expressions.nullExpression(Long.class));
+        return withWarehouseStock(queryFactory.select(new QStockItemOptionCountQueryDto(
+                itemSnapshot.itemId.count(), shortage.count())), condition.warehouseId())
+                .where(itemOptionConditionsOf(condition))
+                .fetchOne();
+    }
+
+    // 재고 행이 없는 활성 부품도 후보이므로 스냅샷에서 시작해 선택한 창고의 재고만 붙인다.
+    private <T> JPAQuery<T> withWarehouseStock(JPAQuery<T> query, Long warehouseId) {
+        return query.from(itemSnapshot)
+                .leftJoin(stock).on(stock.itemId.eq(itemSnapshot.itemId), stock.warehouse.id.eq(warehouseId));
+    }
+
+    private BooleanExpression[] itemOptionConditionsOf(StockItemOptionCondition condition) {
+        return new BooleanExpression[] {
+                itemSnapshot.active.isTrue(),
+                itemOptionKeywordMatches(condition.keyword()),
+                itemOptionCategoryIn(condition.categoryIds())
+        };
+    }
+
+    // 부족은 재고 목록과 같은 기준이다. 재고 행이 없는 부품은 창고가 다루지 않는 부품이라 부족으로 보지 않는다.
+    private BooleanExpression itemOptionShortage() {
+        return stock.id.isNotNull().and(stock.currentQuantity.lt(itemSnapshot.safetyQuantity));
+    }
+
+    // containsIgnoreCase는 LIKE 특수문자(%, _)를 이스케이프하므로 입력 글자 그대로 찾는다.
+    private BooleanExpression itemOptionKeywordMatches(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        String value = keyword.strip();
+        return itemSnapshot.itemName.containsIgnoreCase(value).or(itemSnapshot.sku.containsIgnoreCase(value));
+    }
+
+    private BooleanExpression itemOptionCategoryIn(List<Long> categoryIds) {
+        if (categoryIds == null) {
+            return null;
+        }
+        return itemSnapshot.categoryId.in(categoryIds);
     }
 
     @Override

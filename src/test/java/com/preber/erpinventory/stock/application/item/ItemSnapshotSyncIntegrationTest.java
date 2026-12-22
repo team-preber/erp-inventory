@@ -75,6 +75,6 @@ class ItemSnapshotSyncIntegrationTest {
     }
 
     private ItemSnapshotSyncRequest item(long id, String name, long safety, boolean active, long version) {
-        return new ItemSnapshotSyncRequest(id, name, safety, active, version);
+        return new ItemSnapshotSyncRequest(id, "SKU-" + id, name, 12L, safety, active, version);
     }
 }

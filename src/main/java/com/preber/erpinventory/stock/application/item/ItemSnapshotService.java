@@ -27,8 +27,8 @@ public class ItemSnapshotService {
                 .toList();
 
         for (ItemSnapshotSyncRequest item : sorted) {
-            itemSnapshotRepository.upsertUnlessOlder(item.itemId(), item.itemName(), item.safetyQuantity(), item.active(),
-                    item.sourceVersion(), syncedAt);
+            itemSnapshotRepository.upsertUnlessOlder(item.itemId(), item.sku(), item.itemName(), item.categoryId(),
+                    item.safetyQuantity(), item.active(), item.sourceVersion(), syncedAt);
         }
         return sorted.size();
     }

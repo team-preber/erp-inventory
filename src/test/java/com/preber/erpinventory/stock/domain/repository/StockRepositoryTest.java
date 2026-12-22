@@ -103,7 +103,7 @@ class StockRepositoryTest {
     }
 
     private void snapshot(long itemId, String name, long safety, boolean active) {
-        itemSnapshotRepository.upsertUnlessOlder(itemId, name, safety, active, 1, Instant.parse("2026-12-03T00:00:00Z"));
+        itemSnapshotRepository.upsertUnlessOlder(itemId, null, name, null, safety, active, 1, Instant.parse("2026-12-03T00:00:00Z"));
     }
 
     @Nested
@@ -417,6 +417,125 @@ class StockRepositoryTest {
             List<Stock> stocks = stockRepository.findAllByWarehouse_IdAndItemIdIn(seoul.getId(), List.of(214L, 215L));
 
             assertThat(stocks).extracting(Stock::getId).containsExactly(target.getId());
+        }
+    }
+
+    @Nested
+    @DisplayName("부품 선택 목록 조회")
+    class SearchItemOptions {
+
+        private static final Instant SYNCED_AT = Instant.parse("2026-12-03T00:00:00Z");
+
+        @BeforeEach
+        void seed() {
+            option(101L, "ENG-OIL", "엔진오일", 12L, 10, true);
+            option(102L, "ENG-FLT", "오일필터", 12L, 10, true);
+            option(103L, "AIR-FLT", "에어필터", 13L, 4, true);
+            option(104L, "BRK-PAD", "브레이크 패드", 2L, 0, true);
+            option(105L, "WIP-100%", "와이퍼", 21L, 5, true);
+            option(106L, "IGN-PLG", "점화플러그", 12L, 3, true);
+            option(107L, "OLD-FLT", "단종 필터", 12L, 10, false);
+            save(seoul, 101L, 5);
+            save(seoul, 102L, 20);
+            save(seoul, 103L, 2);
+            save(seoul, 104L, 0);
+            save(seoul, 107L, 0);
+            save(gangnam, 105L, 1);
+            flushAndClear();
+        }
+
+        private void option(long itemId, String sku, String name, long categoryId, long safety,
+                            boolean active) {
+            itemSnapshotRepository.upsertUnlessOlder(itemId, sku, name, categoryId, safety, active, 1,
+                    SYNCED_AT);
+        }
+
+        private StockItemOptionCondition condition(String keyword, List<Long> categoryIds, boolean shortageOnly) {
+            return new StockItemOptionCondition(seoul.getId(), keyword, categoryIds, shortageOnly);
+        }
+
+        private List<Long> itemIds(StockItemOptionCondition condition, boolean ascending, int page, int size) {
+            return stockRepository.searchItemOptions(condition, ascending, PageRequest.of(page, size)).stream()
+                    .map(StockItemOptionQueryDto::itemId)
+                    .toList();
+        }
+
+        @Test
+        @DisplayName("재고 비율 오름차순이고 안전재고 0은 재고 행 묶음의 끝, 재고 행이 없는 부품은 맨 뒤, 같으면 ID 순서다")
+        void ordersByRatioAscending() {
+            assertThat(itemIds(condition(null, null, false), true, 0, 10)).containsExactly(101L, 103L, 102L, 104L, 105L, 106L);
+        }
+
+        @Test
+        @DisplayName("내림차순에서도 안전재고 0과 재고 행이 없는 부품은 뒤에 두고 비율이 같으면 ID 오름차순이다")
+        void ordersByRatioDescending() {
+            assertThat(itemIds(condition(null, null, false), false, 0, 10)).containsExactly(102L, 101L, 103L, 104L, 105L, 106L);
+        }
+
+        @Test
+        @DisplayName("다른 창고의 재고는 쓰지 않고 재고 행이 없으면 현재고 0, 미보유로 준다")
+        void joinsOnlySelectedWarehouse() {
+            List<StockItemOptionQueryDto> rows = stockRepository.searchItemOptions(
+                    condition("와이퍼", null, false), true, PageRequest.of(0, 10));
+
+            assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.stocked()).isFalse();
+                assertThat(row.currentQuantity()).isZero();
+                assertThat(row.safetyQuantity()).isEqualTo(5L);
+                assertThat(row.categoryId()).isEqualTo(21L);
+            });
+        }
+
+        @Test
+        @DisplayName("페이지는 정렬한 뒤 자른다")
+        void pagesAfterSorting() {
+            assertThat(itemIds(condition(null, null, false), true, 1, 2)).containsExactly(102L, 104L);
+        }
+
+        @Test
+        @DisplayName("검색 일치 건수는 부족 필터 전 활성 부품 수이고 부족 건수는 재고 행이 있고 현재고가 안전재고 미만인 부품 수다")
+        void countsMatchedAndShortage() {
+            StockItemOptionCountQueryDto counts = stockRepository.countItemOptions(condition(null, null, true));
+
+            assertThat(counts.matchedCount()).isEqualTo(6L);
+            assertThat(counts.shortageCount()).isEqualTo(2L);
+        }
+
+        @Test
+        @DisplayName("부족만 보면 재고 행이 있고 현재고가 안전재고 미만인 부품만 준다")
+        void filtersShortageOnly() {
+            assertThat(itemIds(condition(null, null, true), true, 0, 10)).containsExactly(101L, 103L);
+        }
+
+        static Stream<Arguments> keywordCases() {
+            return Stream.of(
+                    Arguments.of("필터", List.of(103L, 102L)),
+                    Arguments.of("flt", List.of(103L, 102L)),
+                    Arguments.of("%", List.of(105L)));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("keywordCases")
+        @DisplayName("검색어는 부품명과 부품 코드에서 대소문자 없이 글자 그대로 찾고 비활성 부품은 뺀다")
+        void filtersByKeyword(String keyword, List<Long> expected) {
+            assertThat(itemIds(condition(keyword, null, false), true, 0, 10)).containsExactlyElementsOf(expected);
+        }
+
+        static Stream<Arguments> categoryCases() {
+            return Stream.of(
+                    Arguments.of(List.of(12L), List.of(101L, 102L, 106L)),
+                    Arguments.of(List.of(1L, 12L, 13L), List.of(101L, 103L, 102L, 106L)),
+                    Arguments.of(List.of(2L, 21L), List.of(104L, 105L)),
+                    Arguments.of(List.of(2L), List.of(104L)));
+        }
+
+        @ParameterizedTest(name = "분류 {0}")
+        @MethodSource("categoryCases")
+        @DisplayName("분류 ID 목록 중 하나에 속한 부품만 주고 건수도 같은 조건으로 센다")
+        void filtersByCategory(List<Long> categoryIds, List<Long> expected) {
+            assertThat(itemIds(condition(null, categoryIds, false), true, 0, 10)).containsExactlyElementsOf(expected);
+            assertThat(stockRepository.countItemOptions(condition(null, categoryIds, false)).matchedCount())
+                    .isEqualTo(expected.size());
         }
     }
 }

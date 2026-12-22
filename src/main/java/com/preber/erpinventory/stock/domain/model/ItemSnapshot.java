@@ -19,8 +19,14 @@ public class ItemSnapshot {
     @Column(name = "item_id", nullable = false)
     private Long itemId;
 
+    @Column(name = "sku", length = 30)
+    private String sku;
+
     @Column(name = "item_name", nullable = false, length = 100)
     private String itemName;
+
+    @Column(name = "category_id")
+    private Long categoryId;
 
     @Column(name = "safety_quantity", nullable = false)
     private long safetyQuantity;

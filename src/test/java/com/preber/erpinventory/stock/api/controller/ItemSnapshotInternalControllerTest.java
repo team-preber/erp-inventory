@@ -34,7 +34,9 @@ class ItemSnapshotInternalControllerTest {
 
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
     private static final String URI = "/internal/v1/item-snapshots/batch";
-    private static final String ITEM = "{\"itemId\":601,\"itemName\":\"필터\",\"safetyQuantity\":7,\"active\":true,\"sourceVersion\":2}";
+    private static final String ITEM = "{\"itemId\":601,\"sku\":\"EN-FLT-001\",\"itemName\":\"필터\",\"categoryId\":12,"
+            + "\"safetyQuantity\":7,\"active\":true,\"sourceVersion\":2}";
+    private static final String PREVIOUS_ITEM = "{\"itemId\":601,\"itemName\":\"필터\",\"safetyQuantity\":7,\"active\":true,\"sourceVersion\":2}";
     private static final String BODY = "{\"items\":[" + ITEM + "]}";
 
     @Autowired
@@ -52,7 +54,20 @@ class ItemSnapshotInternalControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
         assertThat(result).bodyJson().extractingPath("$.data").isEqualTo(1);
-        verify(itemSnapshotService).syncBatch(new ItemSnapshotBatchRequest(List.of(new ItemSnapshotSyncRequest(601L, "필터", 7L, true, 2L))));
+        verify(itemSnapshotService).syncBatch(new ItemSnapshotBatchRequest(List.of(
+                new ItemSnapshotSyncRequest(601L, "EN-FLT-001", "필터", 12L, 7L, true, 2L))));
+    }
+
+    @Test
+    @DisplayName("배포 순서 때문에 부품 코드와 분류 없이 와도 받고 빈 값으로 넘긴다")
+    void acceptsBatchWithoutFilterValues() {
+        given(itemSnapshotService.syncBatch(any())).willReturn(1L);
+
+        MvcTestResult result = post("{\"items\":[" + PREVIOUS_ITEM + "]}", "ADMIN");
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        verify(itemSnapshotService).syncBatch(new ItemSnapshotBatchRequest(List.of(
+                new ItemSnapshotSyncRequest(601L, null, "필터", null, 7L, true, 2L))));
     }
 
     @ParameterizedTest(name = "{0}")

@@ -3,9 +3,10 @@ package com.preber.erpinventory.stock.application.item;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.stock.infra.client.item.ItemCategoryClient;
 import com.preber.erpinventory.stock.infra.client.item.ItemClient;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemInternalSearchResponse;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.CategoryResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import feign.FeignException;
 import java.util.ArrayList;
@@ -16,13 +17,10 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Item 서비스에서 부품 정보를 읽는다. 재고 DB는 부품명과 안전재고를 저장하지 않는다.
+ * Item 서비스에서 부품과 분류 정보를 읽는다. 스냅샷에 없는 값(단가, 단위, 분류 경로)과 분류 계층은 원본에서 읽는다.
  * 조회만 하므로 실패해도 되돌릴 원격 작업이 없다. 응답을 받지 못하면 부품이 없다고 가정하지 않고 503으로 막는다.
- * 내부 검색의 분류 오류(400, 404)는 사용자가 고칠 수 있는 조건이므로 같은 재고 오류 코드로 바꿔 전달한다.
  */
 @Slf4j
 @Component
@@ -33,7 +31,7 @@ public class StockItemReader {
     private static final int BATCH_SIZE = 1000;
 
     private final ItemClient itemClient;
-    private final JsonMapper jsonMapper;
+    private final ItemCategoryClient itemCategoryClient;
 
     // 찾은 부품만 담는다. 없는 부품 ID는 결과에 없다.
     public Map<Long, ItemResponse> readItems(Collection<Long> itemIds) {
@@ -56,23 +54,22 @@ public class StockItemReader {
         return item;
     }
 
-    // 전체 후보의 재고를 비교한 뒤 화면용 페이지를 나누므로 Item은 조건에 맞는 활성 부품 전체를 한 번에 준다.
-    public List<ItemInternalSearchResponse> searchActiveItems(String keyword, Long rootCategoryId, Long categoryId) {
-        ErpResponse<List<ItemInternalSearchResponse>> response;
+    // 요청한 분류와 그 바로 아래 하위 분류를 함께 담는다. 없는 분류 ID는 결과에 없다.
+    public Map<Long, CategoryResponse> readCategoriesWithChildren(Collection<Long> categoryIds) {
+        ErpResponse<List<CategoryResponse>> response;
         try {
-            response = itemClient.searchItems(keyword, rootCategoryId, categoryId);
+            response = itemCategoryClient.getCategories(List.copyOf(categoryIds), true);
         } catch (FeignException exception) {
-            StockErrorCode errorCode = searchErrorCodeOf(exception);
-            if (errorCode == StockErrorCode.ITEM_SERVICE_UNAVAILABLE) {
-                log.warn("부품 선택 목록 검색에 실패했습니다.", exception);
-            }
-            throw new StockException(errorCode);
-        }
-        List<ItemInternalSearchResponse> items = response == null ? null : response.getData();
-        if (items == null) {
+            log.warn("분류 조회에 실패했습니다. categoryIds={}", categoryIds, exception);
             throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
-        return items;
+        List<CategoryResponse> categories = response == null ? null : response.getData();
+        if (categories == null) {
+            throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        }
+        Map<Long, CategoryResponse> found = new HashMap<>();
+        categories.forEach(category -> found.put(category.id(), category));
+        return found;
     }
 
     private List<ItemResponse> requestItems(List<Long> itemIds) {
@@ -89,24 +86,4 @@ public class StockItemReader {
         return response.getData();
     }
 
-    private StockErrorCode searchErrorCodeOf(FeignException exception) {
-        if (exception.status() != 400 && exception.status() != 404) {
-            return StockErrorCode.ITEM_SERVICE_UNAVAILABLE;
-        }
-        try {
-            String code = jsonMapper.readTree(exception.contentUTF8()).path("code").stringValue("");
-            StockErrorCode errorCode = switch (code) {
-                case "CATEGORY_NOT_FOUND" -> StockErrorCode.CATEGORY_NOT_FOUND;
-                case "ITEM_SEARCH_ROOT_NOT_TOP_LEVEL" -> StockErrorCode.ITEM_SEARCH_ROOT_NOT_TOP_LEVEL;
-                case "ITEM_SEARCH_CATEGORY_MISMATCH" -> StockErrorCode.ITEM_SEARCH_CATEGORY_MISMATCH;
-                default -> StockErrorCode.ITEM_SERVICE_UNAVAILABLE;
-            };
-            if (errorCode.getStatus().value() == exception.status()) {
-                return errorCode;
-            }
-        } catch (JacksonException ignored) {
-            return StockErrorCode.ITEM_SERVICE_UNAVAILABLE;
-        }
-        return StockErrorCode.ITEM_SERVICE_UNAVAILABLE;
-    }
 }
