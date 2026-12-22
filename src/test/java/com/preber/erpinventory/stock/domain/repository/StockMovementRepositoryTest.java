@@ -15,6 +15,7 @@ import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpinventory.global.config.JpaAuditingConfig;
 import com.preber.erpinventory.global.jpa.ConstraintViolations;
+import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -196,6 +197,27 @@ class StockMovementRepositoryTest {
                 .containsExactly(new DailyMovementCountQueryDto(first, 1),
                         new DailyMovementCountQueryDto(first.plusDays(1), 1));
         assertThat(stockMovementRepository.countMatching(condition, "기존 이름")).isZero();
+    }
+
+    @Test
+    @DisplayName("범위 창고나 창고 ID만 있는 검색 건수와 날짜별 건수는 그 창고 이력만 센다")
+    void countsByWarehouseWithoutType() {
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_1);
+        save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_2);
+        flushAndClear();
+        StockMovementSearchCondition branchScope = new StockMovementSearchCondition(
+                gangnam.getId(), null, null, null, null, DAY_1, DAY_3);
+        StockMovementSearchCondition hqWarehouse = new StockMovementSearchCondition(
+                null, null, gangnam.getId(), null, null, DAY_1, DAY_3);
+        LocalDate first = LocalDate.ofInstant(DAY_1, BusinessDate.ZONE);
+        LocalDate second = LocalDate.ofInstant(DAY_2, BusinessDate.ZONE);
+
+        for (StockMovementSearchCondition condition : List.of(branchScope, hqWarehouse)) {
+            assertThat(stockMovementRepository.countMatching(condition, null)).isEqualTo(2);
+            assertThat(stockMovementRepository.countByDays(condition, null, List.of(first, second)))
+                    .containsExactly(new DailyMovementCountQueryDto(first, 1), new DailyMovementCountQueryDto(second, 1));
+        }
     }
 
     @Nested

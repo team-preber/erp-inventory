@@ -207,7 +207,8 @@ public class StockMovementRepositoryImpl implements StockMovementRepositoryCusto
     }
 
     private BooleanExpression warehouseIdEq(Long warehouseId) {
-        return warehouseId == null ? null : warehouse.id.eq(warehouseId);
+        // 창고를 조인하지 않는 건수 쿼리에서도 쓰므로 재고의 창고 FK로 거른다.
+        return warehouseId == null ? null : stock.warehouse.id.eq(warehouseId);
     }
 
     private BooleanExpression warehouseTypeEq(WarehouseType type) {
