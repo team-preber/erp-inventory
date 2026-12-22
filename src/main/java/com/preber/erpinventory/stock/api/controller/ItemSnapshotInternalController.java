@@ -29,8 +29,8 @@ public class ItemSnapshotInternalController {
             - 호출 서비스: Item
             - 인증: 호출 서비스가 전달한 사용자 액세스 토큰
             - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF
-            - 기존 스냅샷보다 높은 부품 버전만 반영하고 한 배치를 한 트랜잭션으로 처리한다
-            - 동일하거나 낮은 부품 버전도 성공으로 처리하며 응답은 요청받은 부품 수다
+            - 기존 스냅샷과 같거나 높은 부품 버전을 반영하고 한 배치를 한 트랜잭션으로 처리한다 (같은 버전 재전송은 덮어쓴다)
+            - 낮은 부품 버전도 성공으로 처리하며 응답은 요청받은 부품 수다
             """)
     @ApiResponse(responseCode = "200", description = "배치 동기화 성공, 처리한 요청 건수 반환")
     @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 필수 필드 누락, 범위를 벗어난 데이터 또는 배치 크기")
