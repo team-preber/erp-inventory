@@ -29,6 +29,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -60,16 +61,26 @@ public class PurchaseReceiptService {
             return received;
         }
 
-        Map<Long, ItemResponse> items = readItems(request.lines());
+        Map<Long, String> itemSkus = readItemSkus(request.lines());
         try {
-            return receive(request, items);
+            return receive(request, itemSkus);
         } catch (DataIntegrityViolationException exception) {
             if (!ConstraintViolations.isViolationOf(exception, STOCK_UNIQUE_CONSTRAINT)) {
                 throw exception;
             }
             // 같은 순간 수동 조정이 같은 재고 행을 먼저 만든 경우. 새 트랜잭션에서 그 행을 잠그고 한 번 다시 반영한다.
-            return receive(request, items);
+            return receive(request, itemSkus);
         }
+    }
+
+    // 입고 명령(Kafka) 처리용. 재고, 원장, 처리 기록(Inbox), 결과(Outbox)를 함께 커밋하도록 호출한 쪽 트랜잭션에서 실행한다.
+    // 전달할 사용자 토큰이 없어 Item을 부를 수 없으므로 부품 코드를 명령으로 받는다.
+    // 제약 위반은 여기서 다시 시도하지 않고 던져, 전체를 롤백한 뒤 Kafka 재시도로 처리한다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PurchaseReceiptResponse applyInCurrentTransaction(PurchaseReceiptRequest request,
+                                                             Map<Long, String> itemSkus) {
+        validateDistinctLines(request.lines());
+        return receiveInTransaction(request, itemSkus);
     }
 
     // 원장이 없으면 예외 없이 received=false로 답한다. Item은 부르지 않는다.
@@ -102,19 +113,21 @@ public class PurchaseReceiptService {
     }
 
     // 비활성 부품은 허용한다. 이미 확정된 주문의 입고이기 때문이다.
-    private Map<Long, ItemResponse> readItems(List<PurchaseReceiptLineRequest> lines) {
+    private Map<Long, String> readItemSkus(List<PurchaseReceiptLineRequest> lines) {
         List<Long> itemIds = lines.stream().map(PurchaseReceiptLineRequest::itemId).toList();
         Map<Long, ItemResponse> items = stockItemReader.readItems(itemIds);
         if (!items.keySet().containsAll(itemIds)) {
             throw new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND);
         }
-        return items;
+        Map<Long, String> itemSkus = new HashMap<>();
+        items.forEach((itemId, item) -> itemSkus.put(itemId, item.sku()));
+        return itemSkus;
     }
 
     // 같은 주문의 원장이 먼저 저장돼 UNIQUE 위반이 나면, 롤백된 뒤 새 트랜잭션에서 그 원장을 읽어 대조한다.
-    private PurchaseReceiptResponse receive(PurchaseReceiptRequest request, Map<Long, ItemResponse> items) {
+    private PurchaseReceiptResponse receive(PurchaseReceiptRequest request, Map<Long, String> itemSkus) {
         try {
-            return transactionTemplate.execute(status -> receiveInTransaction(request, items));
+            return transactionTemplate.execute(status -> receiveInTransaction(request, itemSkus));
         } catch (DataIntegrityViolationException exception) {
             if (!ConstraintViolations.isViolationOf(exception, REFERENCE_LINE_UNIQUE_CONSTRAINT)) {
                 throw exception;
@@ -127,7 +140,7 @@ public class PurchaseReceiptService {
         }
     }
 
-    private PurchaseReceiptResponse receiveInTransaction(PurchaseReceiptRequest request, Map<Long, ItemResponse> items) {
+    private PurchaseReceiptResponse receiveInTransaction(PurchaseReceiptRequest request, Map<Long, String> itemSkus) {
         // 같은 주문의 요청은 여기서 한 줄로 선다. 앞 요청이 커밋한 뒤 들어오면 아래 조회에서 그 원장을 본다.
         stockMovementRepository.lockPurchaseReceipt(request.purchaseOrderId());
         PurchaseReceiptResponse received = findReceived(request);
@@ -141,7 +154,7 @@ public class PurchaseReceiptService {
             throw new StockException(StockErrorCode.STOCK_WAREHOUSE_INACTIVE);
         }
 
-        Map<Long, Stock> stocks = lockOrCreateStocks(warehouse, items, request.lines());
+        Map<Long, Stock> stocks = lockOrCreateStocks(warehouse, itemSkus, request.lines());
         List<PurchaseReceiptLineRequest> lines = request.lines().stream()
                 .sorted(Comparator.comparing(PurchaseReceiptLineRequest::lineNumber))
                 .toList();
@@ -170,7 +183,7 @@ public class PurchaseReceiptService {
 
     // 기존 재고 행은 부품 ID 순으로 잠그고, 없는 행도 부품 ID 순으로 만든다.
     // 다른 주문이 같은 부품들의 새 재고 행을 반대 순서로 만들며 서로 기다리는 교착을 막기 위해서다.
-    private Map<Long, Stock> lockOrCreateStocks(Warehouse warehouse, Map<Long, ItemResponse> items,
+    private Map<Long, Stock> lockOrCreateStocks(Warehouse warehouse, Map<Long, String> itemSkus,
                                                 List<PurchaseReceiptLineRequest> lines) {
         List<Long> itemIds = lines.stream().map(PurchaseReceiptLineRequest::itemId).sorted().toList();
         Map<Long, Stock> stocks = new HashMap<>();
@@ -182,7 +195,7 @@ public class PurchaseReceiptService {
                 Stock stock = Stock.builder()
                         .warehouse(warehouse)
                         .itemId(itemId)
-                        .itemSku(items.get(itemId).sku())
+                        .itemSku(itemSkus.get(itemId))
                         .build();
                 stockRepository.save(stock);
                 stocks.put(itemId, stock);
