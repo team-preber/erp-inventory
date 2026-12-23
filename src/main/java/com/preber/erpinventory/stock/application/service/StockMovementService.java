@@ -14,7 +14,8 @@ import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
-import com.preber.erpinventory.stock.domain.repository.StockItemSkuQueryDto;
+import com.preber.erpinventory.stock.domain.repository.DailyMovementCountQueryDto;
+import com.preber.erpinventory.stock.domain.repository.StockMovementSummaryQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockMovementSortField;
@@ -23,21 +24,17 @@ import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
-import java.text.Collator;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -54,14 +51,13 @@ public class StockMovementService {
 
     private static final int DEFAULT_PERIOD_DAYS = 30;
     private static final long MAX_PERIOD_DAYS = 365;
-    private static final Collator KOREAN_COLLATOR = Collator.getInstance(Locale.KOREAN);
 
     private final StockMovementRepository stockMovementRepository;
-    private final StockRepository stockRepository;
     private final StockItemReader stockItemReader;
     private final StockActorReader stockActorReader;
     private final Clock clock;
 
+    // 재고 이력 목록 조회 (IV-06)
     public PageResponse<StockMovementSummaryResponse> getMovements(StockMovementSearchRequest request,
                                                                    AuthenticatedUser user) {
         validatePeriod(request.startDate(), request.endDate());
@@ -82,50 +78,19 @@ public class StockMovementService {
         SortSpec<StockMovementSortField> sort = sortOf(request.sort());
         PageRequest page = PageRequestFactory.of(request.page(), request.size());
 
-        String keyword = request.keyword();
-        boolean itemNameSort = sort.field() == StockMovementSortField.ITEM_NAME;
-        List<StockItemSkuQueryDto> scopeSkus = List.of();
-        Map<Long, ItemResponse> scopeItems = Map.of();
-        if (keyword != null || itemNameSort) {
-            scopeSkus = stockRepository.findItemSkus(scope.warehouseId());
-            scopeItems = stockItemReader.readItems(scopeSkus.stream().map(StockItemSkuQueryDto::itemId).toList());
-        }
+        // 부품명은 부품 스냅샷에서 가져오고 검색어도 스냅샷 부품명과 부품 코드로 찾는다.
+        StockMovementSearchCondition condition = conditionOf(request, scope);
+        Page<StockMovementSummaryQueryDto> movements = stockMovementRepository.search(
+                condition, request.keyword(), sort, page);
 
-        // 부품명 정렬 or 키워드 검색이 존재하는 경우 -> item 전체 조회
-        // 존재하지 않는 경우 -> 목록에 해당하는 item만 일부 조회
-
-        // 검색어 - 검색어가 없으면 null로 필터를 생략한다.
-        List<Long> keywordItemIds = null;
-        if (keyword != null) {
-            keywordItemIds = matchingItemIds(scopeSkus, scopeItems, keyword);
-
-            // 일치 부품이 0 개면 바로 빈 페이지 반환한다.
-            if (keywordItemIds.isEmpty()) {
-                return PageResponse.from(new PageImpl<>(List.of(), page, 0));
-            }
-        }
-
-        // 부품명 정렬 - 부품명 정렬에 필요한 순위를 저장소에 넘겨 DB에서 정렬한 뒤 페이지를 자른다.
-        StockMovementSearchCondition condition = conditionOf(request, scope, keywordItemIds);
-        Map<Long, Integer> itemNameOrder = itemNameSort ? itemNameOrderOf(scopeItems) : Map.of();
-        Page<StockMovement> movements = stockMovementRepository.search(condition, sort, itemNameOrder, page);
-
-        Map<Long, ItemResponse> items = itemsOf(movements.getContent(), scopeItems);
-
-        // 기록 일시로 정렬할 때만 필터가 적용된 서울 날짜별 전체 건수를 구한다.
-        Map<LocalDate, Long> dayCounts = Map.of();
-        if (sort.field() == StockMovementSortField.CREATED_AT) {
-            dayCounts = countByDay(movements.getContent(), condition);
-        }
-
-        // Item에서 찾지 못한 부품의 이름과 집계를 하지 않은 정렬의 일별 건수는 null로 내려간다.
-        Map<LocalDate, Long> dayCountsByDate = dayCounts;
-
-        return PageResponse.from(movements.map(movement -> {
-            ItemResponse item = items.get(movement.getStock().getItemId());
-            return StockMovementSummaryResponse.of(movement, item == null ? null : item.name(),
-                    dayCountsByDate.get(dayOf(movement.getCreatedAt())));
-        }));
+        // 기록 일시로 정렬할 때만 현재 페이지에 나온 서울 날짜별 전체 건수를 한 번에 구한다. 다른 정렬은 null이다.
+        Map<LocalDate, Long> dayCounts = sort.field() == StockMovementSortField.CREATED_AT
+                ? stockMovementRepository.countByDays(condition, request.keyword(), movements.getContent().stream()
+                        .map(movement -> dayOf(movement.createdAt())).distinct().toList()).stream()
+                        .collect(Collectors.toMap(DailyMovementCountQueryDto::day, DailyMovementCountQueryDto::count))
+                : Map.of();
+        return PageResponse.from(movements.map(movement -> StockMovementSummaryResponse.of(
+                movement, dayCounts.get(dayOf(movement.createdAt())))));
     }
 
     // 범위 밖 이력은 존재 여부를 드러내지 않도록 이력 없음(404)으로 응답한다.
@@ -149,9 +114,7 @@ public class StockMovementService {
     }
 
     // 기간을 생략하면 오늘 포함 최근 30일. 서울 날짜의 시작일 00:00 이상, 종료일 다음 날 00:00 미만이다.
-    private StockMovementSearchCondition conditionOf(StockMovementSearchRequest request,
-                                                     StockAccessScope scope,
-                                                     List<Long> keywordItemIds) {
+    private StockMovementSearchCondition conditionOf(StockMovementSearchRequest request, StockAccessScope scope) {
         LocalDate endDate = request.endDate();
         LocalDate startDate = request.startDate();
         if (startDate == null) {
@@ -161,7 +124,6 @@ public class StockMovementService {
 
         return new StockMovementSearchCondition(
                 scope.warehouseId(),
-                keywordItemIds,
                 request.itemId(),
                 request.warehouseId(),
                 request.warehouseType(),
@@ -191,66 +153,6 @@ public class StockMovementService {
             return null;
         }
         return EnumSet.copyOf(movementTypes);
-    }
-
-    // 검색어나 부품명 정렬로 범위 안 부품을 이미 읽었으면 그대로 쓰고, 아니면 현재 페이지의 부품만 읽는다.
-    private Map<Long, ItemResponse> itemsOf(List<StockMovement> movements, Map<Long, ItemResponse> scopeItems) {
-        if (!scopeItems.isEmpty()) {
-            return scopeItems;
-        }
-        return stockItemReader.readItems(movements.stream()
-                .map(movement -> movement.getStock().getItemId())
-                .toList());
-    }
-
-    // 부품 코드 또는 부품명 부분 일치, 대소문자 무시.
-    // 부품 코드는 재고에 저장된 값으로 비교해, Item에서 찾지 못한 부품도 부품 코드로 찾는다.
-    private static List<Long> matchingItemIds(List<StockItemSkuQueryDto> skus, Map<Long, ItemResponse> items,
-                                              String keyword) {
-        String lowercaseKeyword = keyword.toLowerCase(Locale.ROOT);
-        return skus.stream()
-                .filter(sku -> containsIgnoreCase(sku.itemSku(), lowercaseKeyword)
-                        || containsIgnoreCase(nameOf(items.get(sku.itemId())), lowercaseKeyword))
-                .map(StockItemSkuQueryDto::itemId)
-                .toList();
-    }
-
-    private static boolean containsIgnoreCase(String text, String lowercaseKeyword) {
-        return text != null && text.toLowerCase(Locale.ROOT).contains(lowercaseKeyword);
-    }
-
-    private static String nameOf(ItemResponse item) {
-        return item == null ? null : item.name();
-    }
-
-    // 같은 이름에는 같은 순위를 부여해 이력 ID로 동률을 정렬할 수 있게 한다.
-    private static Map<Long, Integer> itemNameOrderOf(Map<Long, ItemResponse> items) {
-        Comparator<ItemResponse> byName = Comparator.comparing(ItemResponse::name, KOREAN_COLLATOR::compare);
-        List<ItemResponse> sorted = items.values().stream()
-                .sorted(byName)
-                .toList();
-        Map<Long, Integer> order = new HashMap<>();
-        int rank = 0;
-        for (int index = 0; index < sorted.size(); index++) {
-            ItemResponse item = sorted.get(index);
-            if (index > 0 && byName.compare(sorted.get(index - 1), item) != 0) {
-                rank++;
-            }
-            order.put(item.id(), rank);
-        }
-        return order;
-    }
-
-    // 현재 페이지에 나온 서울 날짜마다 같은 검색 조건의 그날 전체 건수를 센다. 페이지를 넘겨도 같은 값이다.
-    private Map<LocalDate, Long> countByDay(List<StockMovement> movements, StockMovementSearchCondition condition) {
-        Map<LocalDate, Long> counts = new HashMap<>();
-        for (StockMovement movement : movements) {
-            LocalDate day = dayOf(movement.getCreatedAt());
-            counts.computeIfAbsent(day, key -> stockMovementRepository.countMatching(condition.withCreatedPeriod(
-                    key.atStartOfDay(BusinessDate.ZONE).toInstant(),
-                    key.plusDays(1).atStartOfDay(BusinessDate.ZONE).toInstant())));
-        }
-        return counts;
     }
 
     private static LocalDate dayOf(Instant instant) {

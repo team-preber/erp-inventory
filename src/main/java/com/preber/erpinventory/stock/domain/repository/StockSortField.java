@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * 재고 목록의 정렬 허용 필드.
- * 부품명, 안전재고, 상태는 Item 서비스에서 받은 값으로 계산하므로 DB가 아니라 StockService가 정렬한다.
+ * 부품 정보와 재고 상태를 포함하여 정렬한다.
  */
 @RequiredArgsConstructor
 public enum StockSortField implements SortField {

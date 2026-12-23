@@ -3,8 +3,6 @@ package com.preber.erpinventory.dashboard.infra.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
-import com.preber.erpinventory.dashboard.infra.client.item.ItemCountClient;
-import com.preber.erpinventory.dashboard.infra.client.item.dto.response.ItemActiveCountResponse;
 import com.preber.erpinventory.dashboard.infra.client.procurement.PurchaseOrderOverviewClient;
 import com.preber.erpinventory.dashboard.infra.client.procurement.dto.response.PurchaseOrderOverviewResponse;
 import com.preber.erpinventory.dashboard.infra.client.sales.SalesOrderOverviewClient;
@@ -32,7 +30,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * 대시보드가 쓰는 Item, Procurement, Sales 호출을 로컬 HTTP 서버로 검증한다.
+ * 대시보드가 쓰는 Procurement, Sales 호출을 로컬 HTTP 서버로 검증한다.
  * 요청 경로, 쿼리 없음, 토큰 전달과 응답 본문 변환을 실제 OpenFeign 설정으로 확인한다.
  * 같은 서비스 이름의 기존 클라이언트와 함께 컨텍스트가 뜨는지도 이 테스트가 확인한다.
  */
@@ -44,9 +42,6 @@ class DashboardClientTest {
     private static final AtomicReference<URI> requestUri = new AtomicReference<>();
     private static final AtomicReference<String> authorization = new AtomicReference<>();
     private static final AtomicReference<String> responseBody = new AtomicReference<>();
-
-    @Autowired
-    private ItemCountClient itemCountClient;
 
     @Autowired
     private PurchaseOrderOverviewClient purchaseOrderOverviewClient;
@@ -95,20 +90,6 @@ class DashboardClientTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
-    }
-
-    @Test
-    @DisplayName("Item 활성 부품 수 내부 API를 토큰과 함께 부르고 개수를 읽는다")
-    void countsActiveItems() {
-        responseBody.set("""
-                {"status": 200, "data": {"activeCount": 40}}
-                """);
-
-        ItemActiveCountResponse response = itemCountClient.countActiveItems().getData();
-
-        assertThat(requestUri.get().getPath()).isEqualTo("/internal/v1/items/active-count");
-        assertThat(authorization.get()).isEqualTo("Bearer user-access-token");
-        assertThat(response).isEqualTo(new ItemActiveCountResponse(40L));
     }
 
     @Test
