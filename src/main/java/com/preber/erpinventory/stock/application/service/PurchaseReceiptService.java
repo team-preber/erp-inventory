@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 구매 주문 입고를 재고에 반영한다. 주문의 모든 라인 수량을 납품 창고 재고에 더하고 라인마다 INBOUND 원장을 남긴다.
- * Procurement는 결과가 불분명하면 같은 본문으로 다시 보내므로, 주문 ID로 이미 반영했는지 확인해 재고를 두 번 늘리지 않는다.
+ * Procurement는 결과가 불분명하면 다시 보내므로, 주문 ID로 이미 반영했는지 확인해 재고를 두 번 늘리지 않는다.
  * 부품 확인은 Item 서비스 호출이므로 트랜잭션 밖에서 먼저 하고, 재고 반영만 TransactionTemplate으로 묶는다.
  */
 @Service
@@ -191,7 +191,8 @@ public class PurchaseReceiptService {
         return stocks;
     }
 
-    // 라인 수가 같고, 라인 번호마다 부품과 수량이 같으며, 창고, 처리자, 메모, 주문 번호가 같아야 같은 요청이다.
+    // 라인 수가 같고, 라인 번호마다 부품과 수량이 같으며, 창고와 주문 번호가 같으면 같은 요청이다.
+    // 처리자와 메모는 재고 수량과 관계없고, 다른 담당자가 다시 시도할 수 있으므로 비교하지 않는다.
     // 일부 라인만 있는 원장도 다른 요청으로 본다.
     private static PurchaseReceiptResponse replay(PurchaseReceiptRequest request, List<StockMovement> movements) {
         if (movements.size() != request.lines().size()) {
@@ -216,8 +217,6 @@ public class PurchaseReceiptService {
         return stock.getItemId().equals(line.itemId())
                 && movement.getDeltaQuantity() == line.quantity()
                 && stock.getWarehouse().getId().equals(request.warehouseId())
-                && Objects.equals(movement.getActorUserId(), request.actorUserId())
-                && Objects.equals(movement.getMemo(), request.receiptMemo())
                 && Objects.equals(movement.getReferenceNumber(), request.orderNumber());
     }
 }
