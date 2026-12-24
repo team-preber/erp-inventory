@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
 import com.sun.net.httpserver.HttpServer;
@@ -34,6 +35,7 @@ import org.springframework.test.context.DynamicPropertySource;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class UserClientTest {
 
     private static HttpServer server;

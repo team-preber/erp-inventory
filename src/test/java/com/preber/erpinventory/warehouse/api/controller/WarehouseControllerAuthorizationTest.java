@@ -7,6 +7,7 @@ import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
 import com.preber.erpinventory.warehouse.application.service.WarehouseService;
+import com.preber.erpinventory.warehouse.application.service.WarehouseStatusChangeService;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Set;
@@ -52,6 +53,9 @@ class WarehouseControllerAuthorizationTest {
 
     @MockitoBean
     private WarehouseService warehouseService;
+
+    @MockitoBean
+    private WarehouseStatusChangeService warehouseStatusChangeService;
 
     /** 명세의 API별 허용 권한. 요청 본문은 검증을 통과하는 값이라 권한 검사 결과만 응답에 드러난다. */
     private record Endpoint(String name, HttpMethod method, String uri, String body, Set<String> allowedRoles) {
@@ -108,7 +112,7 @@ class WarehouseControllerAuthorizationTest {
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
         assertThat(result).headers().doesNotContainHeader(HttpHeaders.WWW_AUTHENTICATE);
-        verifyNoInteractions(warehouseService);
+        verifyNoInteractions(warehouseService, warehouseStatusChangeService);
     }
 
     @Test
@@ -118,14 +122,14 @@ class WarehouseControllerAuthorizationTest {
 
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
-        verifyNoInteractions(warehouseService);
+        verifyNoInteractions(warehouseService, warehouseStatusChangeService);
     }
 
     @Test
     @DisplayName("토큰이 없으면 401 UNAUTHORIZED와 Bearer 인증 헤더를 반환한다")
     void rejectsMissingToken() {
         assertUnauthorized(call(ENDPOINTS[0], null));
-        verifyNoInteractions(warehouseService);
+        verifyNoInteractions(warehouseService, warehouseStatusChangeService);
     }
 
     @Test

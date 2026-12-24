@@ -3,6 +3,7 @@ package com.preber.erpinventory.dashboard.infra.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.dashboard.infra.client.procurement.PurchaseOrderOverviewClient;
 import com.preber.erpinventory.dashboard.infra.client.procurement.dto.response.PurchaseOrderOverviewResponse;
 import com.preber.erpinventory.dashboard.infra.client.sales.SalesOrderOverviewClient;
@@ -36,6 +37,7 @@ import org.springframework.test.context.DynamicPropertySource;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class DashboardClientTest {
 
     private static HttpServer server;
