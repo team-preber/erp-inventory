@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpcommon.web.exception.BusinessException;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
@@ -59,6 +60,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  */
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class StockAdjustmentServiceTest {
 
     private static final AuthenticatedUser ADMIN = new AuthenticatedUser(7L, Role.ADMIN, null);

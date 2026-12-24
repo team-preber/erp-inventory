@@ -36,12 +36,13 @@ extra["springCloudVersion"] = "2026.0.0"
 // annotationProcessor는 전이되지 않으므로 apt만 erp-common-querydsl 주석에 적힌 버전으로 직접 선언한다.
 val querydslAptVersion = "7.8"
 
-val erpCommonVersion = "0.4.0"
+val erpCommonVersion = "0.5.0"
 
 dependencies {
     implementation("com.preber:erp-common-web:$erpCommonVersion")
     implementation("com.preber:erp-common-querydsl:$erpCommonVersion")
     implementation("com.preber:erp-common-security:$erpCommonVersion")
+    implementation("com.preber:erp-common-redis:$erpCommonVersion")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")

@@ -10,6 +10,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpcommon.web.exception.BusinessException;
 import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockLineRequest;
@@ -55,6 +56,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class SalesOrderStockServiceTest {
 
     // 다른 테스트 데이터와 겹치지 않는 부품 ID와 주문 ID

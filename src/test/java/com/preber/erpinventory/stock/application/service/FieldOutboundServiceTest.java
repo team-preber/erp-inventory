@@ -10,6 +10,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpcommon.web.exception.BusinessException;
 import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
@@ -57,6 +58,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class FieldOutboundServiceTest {
 
     // 다른 테스트 데이터와 겹치지 않는 부품 ID와 사용자 ID

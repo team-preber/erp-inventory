@@ -12,6 +12,7 @@ import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
 import com.preber.erpinventory.warehouse.application.service.WarehouseService;
+import com.preber.erpinventory.warehouse.application.service.WarehouseStatusChangeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -40,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class WarehouseController {
 
     private final WarehouseService warehouseService;
+    private final WarehouseStatusChangeService warehouseStatusChangeService;
 
     @Operation(
             summary = "창고 목록 조회",
@@ -203,11 +205,15 @@ public class WarehouseController {
                     - LAST_ACTIVE_HQ_WAREHOUSE: 마지막 활성 HQ 비활성화
                     - WAREHOUSE_HAS_IN_PROGRESS_PURCHASE_ORDERS: 진행 중 구매 주문이 있는 HQ 비활성화
                     - SUPPLY_WAREHOUSE_INACTIVE: 담당 공급 창고가 비활성인 BRANCH 활성화
+                    - LOCK_CONFLICT: 같은 HQ의 구매 주문 등록이나 비활성화가 대기 시간 안에 끝나지 않음
                     """
     )
     @ApiResponse(
             responseCode = "503",
-            description = "PURCHASE_ORDER_CHECK_UNAVAILABLE: Procurement 응답 실패로 진행 중 구매 주문을 확인하지 못함"
+            description = """
+                    - PURCHASE_ORDER_CHECK_UNAVAILABLE: Procurement 응답 실패로 진행 중 구매 주문을 확인하지 못함
+                    - LOCK_UNAVAILABLE: Redis 장애로 HQ 비활성화의 분산 락을 확인하지 못함
+                    """
     )
     @ManagerRoles
     @PatchMapping("/{warehouseId}/status")
@@ -215,6 +221,6 @@ public class WarehouseController {
             @Parameter(description = "창고 ID", example = "102")
             @PathVariable Long warehouseId,
             @RequestBody @Valid WarehouseStatusUpdateRequest request) {
-        return ErpResponse.ok(warehouseService.changeWarehouseStatus(warehouseId, request));
+        return ErpResponse.ok(warehouseStatusChangeService.changeWarehouseStatus(warehouseId, request));
     }
 }
