@@ -32,6 +32,8 @@ import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -154,6 +156,28 @@ class PurchaseOrderInboundListenerTest {
         assertThat(reply).containsEntry("event_type", "InboundFailed")
                 .containsEntry("code", "STOCK_WAREHOUSE_INACTIVE")
                 .containsEntry("reason", "비활성 창고의 재고는 변경할 수 없습니다.");
+    }
+
+    @ParameterizedTest(name = "{2}")
+    @CsvSource({
+            "'', 1, 구매 주문 번호는 필수입니다.",
+            "PO-2026-0001, 0, 라인 번호는 양수여야 합니다."
+    })
+    @DisplayName("값이 잘못된 명령은 재고를 바꾸지 않고 DLT 대신 거절 결과를 보낸다")
+    void rejectsInvalidValues(String orderNumber, int lineNumber, String reason) throws Exception {
+        InboundRequestedPayload payload = new InboundRequestedPayload(orderId, orderNumber, warehouse.getId(), 7L, null,
+                List.of(new InboundLinePayload(lineNumber, existingItemId, "SKU-" + existingItemId, 200L)));
+        EventEnvelope<InboundRequestedPayload> command = EventEnvelope.command("InboundRequested", 1, "PurchaseOrder",
+                orderId, payload, Instant.now(), UUID.randomUUID(), null);
+
+        send(command);
+        awaitReplies(command.correlationId(), 1);
+
+        assertThat(quantityOf(existingItemId)).isEqualTo(12);
+        assertThat(movementCount()).isZero();
+        assertThat(replies(command.correlationId()).getFirst()).containsEntry("event_type", "InboundFailed")
+                .containsEntry("code", "INVALID_INPUT_VALUE")
+                .containsEntry("reason", reason);
     }
 
     @Test

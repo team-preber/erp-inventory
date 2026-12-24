@@ -4,6 +4,7 @@ import com.preber.erpcommon.inbox.InboxProcessor;
 import com.preber.erpcommon.kafka.event.EventEnvelope;
 import com.preber.erpcommon.outbox.OutboxEventWriter;
 import com.preber.erpcommon.web.exception.BusinessException;
+import com.preber.erpcommon.web.exception.CommonErrorCode;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptRequest;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
@@ -12,6 +13,8 @@ import com.preber.erpinventory.stock.infra.messaging.purchaseorder.dto.InboundCo
 import com.preber.erpinventory.stock.infra.messaging.purchaseorder.dto.InboundFailedPayload;
 import com.preber.erpinventory.stock.infra.messaging.purchaseorder.dto.InboundLinePayload;
 import com.preber.erpinventory.stock.infra.messaging.purchaseorder.dto.InboundRequestedPayload;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,7 @@ public class PurchaseOrderInboundListener {
     private final OutboxEventWriter outbox;
     private final PurchaseReceiptService purchaseReceiptService;
     private final JsonMapper jsonMapper;
+    private final Validator validator;
     private final Clock clock;
 
     // 명령마다 payload 모양이 다르므로 거른 뒤에 변환한다.
@@ -56,21 +60,36 @@ public class PurchaseOrderInboundListener {
 
         // 이 경로는 다른 서비스를 부르지 않아 업무 예외가 모두 다시 시도해도 같은 거절이다. DB 장애 등은 Kafka가 재시도한다.
         inbox.process(CONSUMER, command, () -> receive(command, payload),
-                BusinessException.class, rejection -> reject(command, payload, rejection));
+                BusinessException.class, rejection -> reject(command, payload, rejection.getErrorCode().getCode(),
+                        rejection.getMessage()));
     }
 
     private void receive(EventEnvelope<?> command, InboundRequestedPayload payload) {
-        PurchaseReceiptResponse receipt = purchaseReceiptService.applyInCurrentTransaction(
-                toRequest(payload), itemSkusOf(payload));
+        PurchaseReceiptRequest request = toRequest(payload);
+        // API의 @Valid와 같은 검사다. DLT로 보내면 결과가 가지 않아 Procurement가 같은 명령을 계속 보내므로 거절로 답한다.
+        String invalidReason = findInvalidReason(request);
+        if (invalidReason != null) {
+            reject(command, payload, CommonErrorCode.INVALID_INPUT_VALUE.getCode(), invalidReason);
+            return;
+        }
+        PurchaseReceiptResponse receipt = purchaseReceiptService.applyInCurrentTransaction(request, itemSkusOf(payload));
         outbox.write(REPLY_TOPIC, EventEnvelope.replyTo(command, INBOUND_COMPLETED, 1,
                 new InboundCompletedPayload(payload.purchaseOrderId(), receipt.appliedAt()), clock.instant()));
     }
 
-    private void reject(EventEnvelope<?> command, InboundRequestedPayload payload, BusinessException rejection) {
-        String code = rejection.getErrorCode().getCode();
+    // 값이 모두 올바르면 null
+    private String findInvalidReason(PurchaseReceiptRequest request) {
+        return validator.validate(request).stream()
+                .map(ConstraintViolation::getMessage)
+                .sorted()
+                .findFirst()
+                .orElse(null);
+    }
+
+    private void reject(EventEnvelope<?> command, InboundRequestedPayload payload, String code, String reason) {
         log.warn("구매 주문 입고를 거절했습니다. purchaseOrderId={}, code={}", payload.purchaseOrderId(), code);
         outbox.write(REPLY_TOPIC, EventEnvelope.replyTo(command, INBOUND_FAILED, 1,
-                new InboundFailedPayload(payload.purchaseOrderId(), code, rejection.getMessage()), clock.instant()));
+                new InboundFailedPayload(payload.purchaseOrderId(), code, reason), clock.instant()));
     }
 
     private static PurchaseReceiptRequest toRequest(InboundRequestedPayload payload) {
