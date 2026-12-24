@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemInternalSearchResponse;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.CategoryResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import com.sun.net.httpserver.HttpServer;
 import feign.FeignException;
@@ -49,6 +49,9 @@ class ItemClientTest {
 
     @Autowired
     private ItemClient itemClient;
+
+    @Autowired
+    private ItemCategoryClient itemCategoryClient;
 
     @BeforeAll
     static void startServer() throws IOException {
@@ -119,24 +122,23 @@ class ItemClientTest {
     }
 
     @Test
-    @DisplayName("부품 검색 조건을 내부 GET으로 전달하고 단가를 포함한 목록을 읽는다")
-    void searchesCatalogWithRelayedToken() {
+    @DisplayName("분류 ID 목록을 반복 쿼리로, 하위 분류 포함 여부를 함께 내부 GET에 전달하고 상위 분류 ID를 읽는다")
+    void readsCategoriesWithRelayedToken() {
         respond(200, """
                 {"status":200,"data":[
-                  {"id":214,"sku":"ENG-OIL","name":"엔진오일","categoryId":12,"categoryPath":["엔진","오일"],
-                   "unit":"EA","safetyQuantity":50,"unitPrice":8400}]}
+                  {"id":1,"code":"ENG","name":"엔진","parentCategoryId":null},
+                  {"id":12,"code":"ENG-FLT","name":"필터","parentCategoryId":1}]}
                 """);
         authenticateWithToken("user-access-token");
 
-        ErpResponse<List<ItemInternalSearchResponse>> response = itemClient.searchItems("오일", 10L, 12L);
+        ErpResponse<List<CategoryResponse>> response = itemCategoryClient.getCategories(List.of(1L, 12L), true);
 
         assertThat(requestMethod.get()).isEqualTo("GET");
-        assertThat(requestUri.get().getPath()).isEqualTo("/internal/v1/items");
-        assertThat(requestUri.get().getQuery().split("&")).containsExactlyInAnyOrder(
-                "keyword=오일", "rootCategoryId=10", "categoryId=12");
+        assertThat(requestUri.get().getPath()).isEqualTo("/internal/v1/categories");
+        assertThat(requestUri.get().getQuery().split("&"))
+                .containsExactlyInAnyOrder("categoryIds=1", "categoryIds=12", "includeChildren=true");
         assertThat(authorization.get()).isEqualTo("Bearer user-access-token");
-        assertThat(response.getData()).containsExactly(
-                new ItemInternalSearchResponse(214L, "ENG-OIL", "엔진오일", 12L, List.of("엔진", "오일"), "EA", 50, 8400));
+        assertThat(response.getData()).containsExactly(new CategoryResponse(1L, null), new CategoryResponse(12L, 1L));
     }
 
     @Test

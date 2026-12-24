@@ -2,6 +2,7 @@ package com.preber.erpinventory.stock.application.item;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -11,9 +12,10 @@ import static org.mockito.Mockito.verify;
 import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.stock.infra.client.item.ItemCategoryClient;
 import com.preber.erpinventory.stock.infra.client.item.ItemClient;
 import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequest;
-import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemInternalSearchResponse;
+import com.preber.erpinventory.stock.infra.client.item.dto.response.CategoryResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import feign.FeignException;
 import feign.Request;
@@ -28,28 +30,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class StockItemReaderTest {
 
-    private static final Request SEARCH_REQUEST = Request.create(
-            Request.HttpMethod.GET, "/internal/v1/items", Map.of(), null, StandardCharsets.UTF_8, null);
-
     @Mock
     private ItemClient itemClient;
+
+    @Mock
+    private ItemCategoryClient itemCategoryClient;
 
     private StockItemReader stockItemReader;
 
     @BeforeEach
     void setUp() {
-        stockItemReader = new StockItemReader(itemClient, JsonMapper.builder().build());
+        stockItemReader = new StockItemReader(itemClient, itemCategoryClient);
     }
 
     private static ItemResponse item(long id) {
@@ -67,36 +65,9 @@ class StockItemReaderTest {
                 Response.builder().status(500).request(request).headers(Map.of()).build());
     }
 
-    private void givenItemError(int status, String body) {
-        Response.Builder response = Response.builder()
-                .status(status).reason("error").request(SEARCH_REQUEST).headers(Map.of());
-        if (body != null) {
-            response.body(body, StandardCharsets.UTF_8);
-        }
-        given(itemClient.searchItems("필터", 1L, 11L))
-                .willThrow(FeignException.errorStatus("ItemClient#searchItems", response.build()));
-    }
-
     private static void assertErrorCode(Throwable thrown, StockErrorCode errorCode) {
         assertThat(thrown).isInstanceOfSatisfying(StockException.class,
                 exception -> assertThat(exception.getErrorCode()).isEqualTo(errorCode));
-    }
-
-    static Stream<Arguments> knownItemErrors() {
-        return Stream.of(
-                Arguments.of(404, "CATEGORY_NOT_FOUND", StockErrorCode.CATEGORY_NOT_FOUND),
-                Arguments.of(400, "ITEM_SEARCH_ROOT_NOT_TOP_LEVEL", StockErrorCode.ITEM_SEARCH_ROOT_NOT_TOP_LEVEL),
-                Arguments.of(400, "ITEM_SEARCH_CATEGORY_MISMATCH", StockErrorCode.ITEM_SEARCH_CATEGORY_MISMATCH));
-    }
-
-    static Stream<Arguments> unavailableItemErrors() {
-        return Stream.of(
-                Arguments.of("상태와 코드가 맞지 않는 오류", 400, "{\"code\":\"CATEGORY_NOT_FOUND\"}"),
-                Arguments.of("알 수 없는 코드", 400, "{\"code\":\"INVALID_INPUT_VALUE\"}"),
-                Arguments.of("JSON이 아닌 본문", 404, "not-json"),
-                Arguments.of("본문 없는 404", 404, null),
-                Arguments.of("서버 오류", 500, "{\"code\":\"CATEGORY_NOT_FOUND\"}"),
-                Arguments.of("인증 실패", 401, "{\"code\":\"UNAUTHORIZED\"}"));
     }
 
     @Nested
@@ -162,49 +133,36 @@ class StockItemReaderTest {
     }
 
     @Nested
-    @DisplayName("부품 내부 검색")
-    class SearchActiveItems {
+    @DisplayName("분류 일괄 조회")
+    class ReadCategories {
 
         @Test
-        @DisplayName("검색 조건을 그대로 Item에 넘기고 받은 부품 목록을 반환한다")
-        void returnsSearchedItems() {
-            ItemInternalSearchResponse item = new ItemInternalSearchResponse(
-                    214L, "ENG-OIL", "엔진오일", 11L, List.of("엔진", "오일"), "EA", 50, 8400);
-            given(itemClient.searchItems("필터", 1L, 11L)).willReturn(ErpResponse.ok(List.of(item)));
+        @DisplayName("하위 분류 포함으로 조회해 찾은 분류를 ID로 모으고 없는 ID는 결과에 넣지 않는다")
+        void collectsFoundCategories() {
+            given(itemCategoryClient.getCategories(List.of(1L, 12L), true))
+                    .willReturn(ErpResponse.ok(List.of(new CategoryResponse(12L, 1L))));
 
-            List<ItemInternalSearchResponse> result = stockItemReader.searchActiveItems("필터", 1L, 11L);
+            Map<Long, CategoryResponse> result = stockItemReader.readCategoriesWithChildren(List.of(1L, 12L));
 
-            assertThat(result).containsExactly(item);
+            assertThat(result).containsExactly(entry(12L, new CategoryResponse(12L, 1L)));
         }
 
-        @ParameterizedTest(name = "{0} {1}")
-        @MethodSource("com.preber.erpinventory.stock.application.item.StockItemReaderTest#knownItemErrors")
-        @DisplayName("Item의 분류 검색 오류는 상태와 코드가 함께 맞을 때 같은 재고 오류 코드로 바꾼다")
-        void mapsKnownItemErrors(int status, String code, StockErrorCode expected) {
-            givenItemError(status, "{\"status\":" + status + ",\"code\":\"" + code + "\"}");
+        @Test
+        @DisplayName("Item 호출이 실패하면 ITEM_SERVICE_UNAVAILABLE이다")
+        void mapsFailureToUnavailable() {
+            given(itemCategoryClient.getCategories(List.of(1L), true)).willThrow(serverError());
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.searchActiveItems("필터", 1L, 11L));
-
-            assertErrorCode(thrown, expected);
-        }
-
-        @ParameterizedTest(name = "{0}")
-        @MethodSource("com.preber.erpinventory.stock.application.item.StockItemReaderTest#unavailableItemErrors")
-        @DisplayName("변환할 수 없는 Item 오류는 503 ITEM_SERVICE_UNAVAILABLE로 바꾼다")
-        void mapsOtherErrorsToUnavailable(String description, int status, String body) {
-            givenItemError(status, body);
-
-            Throwable thrown = catchThrowable(() -> stockItemReader.searchActiveItems("필터", 1L, 11L));
+            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
 
         @Test
-        @DisplayName("Item 응답에 data가 없으면 503 ITEM_SERVICE_UNAVAILABLE이다")
+        @DisplayName("응답에 분류 목록이 없으면 분류가 없다고 가정하지 않고 ITEM_SERVICE_UNAVAILABLE이다")
         void rejectsResponseWithoutData() {
-            given(itemClient.searchItems("필터", 1L, 11L)).willReturn(ErpResponse.ok(null));
+            given(itemCategoryClient.getCategories(List.of(1L), true)).willReturn(ErpResponse.ok(null));
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.searchActiveItems("필터", 1L, 11L));
+            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }

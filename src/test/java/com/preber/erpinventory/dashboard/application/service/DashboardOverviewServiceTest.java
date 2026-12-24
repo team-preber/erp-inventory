@@ -8,8 +8,6 @@ import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpinventory.dashboard.api.dto.response.DashboardOverviewResponse;
 import com.preber.erpinventory.dashboard.exception.DashboardErrorCode;
 import com.preber.erpinventory.dashboard.exception.DashboardException;
-import com.preber.erpinventory.dashboard.infra.client.item.ItemCountClient;
-import com.preber.erpinventory.dashboard.infra.client.item.dto.response.ItemActiveCountResponse;
 import com.preber.erpinventory.dashboard.infra.client.procurement.PurchaseOrderOverviewClient;
 import com.preber.erpinventory.dashboard.infra.client.procurement.dto.response.PurchaseOrderOverviewResponse;
 import com.preber.erpinventory.dashboard.infra.client.sales.SalesOrderOverviewClient;
@@ -18,8 +16,7 @@ import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.application.service.StockService;
-import com.preber.erpinventory.stock.exception.StockErrorCode;
-import com.preber.erpinventory.stock.exception.StockException;
+import com.preber.erpinventory.stock.domain.repository.ItemSnapshotRepository;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
@@ -51,7 +48,7 @@ class DashboardOverviewServiceTest {
     private StockService stockService;
 
     @Mock
-    private ItemCountClient itemCountClient;
+    private ItemSnapshotRepository itemSnapshotRepository;
 
     @Mock
     private PurchaseOrderOverviewClient purchaseOrderOverviewClient;
@@ -74,7 +71,7 @@ class DashboardOverviewServiceTest {
     }
 
     private void givenItem(long activeCount) {
-        given(itemCountClient.countActiveItems()).willReturn(ErpResponse.ok(new ItemActiveCountResponse(activeCount)));
+        given(itemSnapshotRepository.countByActiveTrue()).willReturn(activeCount);
     }
 
     private void givenStock() {
@@ -91,7 +88,7 @@ class DashboardOverviewServiceTest {
     }
 
     @Test
-    @DisplayName("네 조회 결과를 펼치고 재고 현황의 부품 종류 수 대신 Item의 활성 부품 수를 쓴다")
+    @DisplayName("네 조회 결과를 펼치고 재고 현황의 부품 종류 수 대신 부품 스냅샷의 전체 활성 부품 수를 쓴다")
     void flattensAllKpis() {
         givenItem(40);
         givenStock();
@@ -101,6 +98,19 @@ class DashboardOverviewServiceTest {
         DashboardOverviewResponse result = service.getOverview(HQ);
 
         assertThat(result).isEqualTo(new DashboardOverviewResponse(40L, 17L, 18L, 0L, 2L, 4L, 1L, 2L, 3L, 2L));
+    }
+
+    @Test
+    @DisplayName("스냅샷 부품 수 집계 실패 시 해당 KPI만 null이다")
+    void nullsActiveCountWhenSnapshotQueryFails() {
+        given(itemSnapshotRepository.countByActiveTrue()).willThrow(new DataAccessResourceFailureException("DB 조회 실패"));
+        givenStock();
+        givenPurchaseOrder(new PurchaseOrderOverviewResponse(2L, 4L, 1L));
+        givenSalesOrder();
+
+        DashboardOverviewResponse result = service.getOverview(HQ);
+
+        assertThat(result).isEqualTo(new DashboardOverviewResponse(null, 17L, 18L, 0L, 2L, 4L, 1L, 2L, 3L, 2L));
     }
 
     @Test
@@ -114,19 +124,6 @@ class DashboardOverviewServiceTest {
         DashboardOverviewResponse result = service.getOverview(HQ);
 
         assertThat(result).isEqualTo(new DashboardOverviewResponse(40L, 17L, 18L, 0L, 2L, 4L, 1L, null, null, null));
-    }
-
-    @Test
-    @DisplayName("Item 조회에 실패하면 활성 부품 수와 재고 값이 null이고 PO, SO는 응답한다")
-    void nullsItemAndStockWhenItemFails() {
-        given(itemCountClient.countActiveItems()).willThrow(unavailable("/internal/v1/items/active-count"));
-        given(stockService.getOverview(HQ)).willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
-        givenPurchaseOrder(new PurchaseOrderOverviewResponse(2L, 4L, 1L));
-        givenSalesOrder();
-
-        DashboardOverviewResponse result = service.getOverview(HQ);
-
-        assertThat(result).isEqualTo(new DashboardOverviewResponse(null, null, null, null, 2L, 4L, 1L, 2L, 3L, 2L));
     }
 
     @Test
@@ -176,8 +173,8 @@ class DashboardOverviewServiceTest {
     @Test
     @DisplayName("네 조회가 모두 실패하면 DASHBOARD_SERVICE_UNAVAILABLE이다")
     void throwsWhenAllFail() {
-        given(itemCountClient.countActiveItems()).willThrow(unavailable("/internal/v1/items/active-count"));
-        given(stockService.getOverview(HQ)).willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
+        given(itemSnapshotRepository.countByActiveTrue()).willThrow(new DataAccessResourceFailureException("DB 조회 실패"));
+        given(stockService.getOverview(HQ)).willThrow(new DataAccessResourceFailureException("DB 조회 실패"));
         given(purchaseOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/purchase-orders/overview"));
         given(salesOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/sales-orders/overview"));
 
@@ -188,9 +185,9 @@ class DashboardOverviewServiceTest {
     }
 
     @Test
-    @DisplayName("재고 트랜잭션 시작과 나머지 조회가 모두 실패하면 DASHBOARD_SERVICE_UNAVAILABLE이다")
+    @DisplayName("DB 트랜잭션 시작과 나머지 조회가 모두 실패하면 DASHBOARD_SERVICE_UNAVAILABLE이다")
     void throwsWhenTransactionAndOtherServicesFail() {
-        given(itemCountClient.countActiveItems()).willThrow(unavailable("/internal/v1/items/active-count"));
+        given(itemSnapshotRepository.countByActiveTrue()).willThrow(new CannotCreateTransactionException("DB 연결 실패"));
         given(stockService.getOverview(HQ)).willThrow(new CannotCreateTransactionException("DB 연결 실패"));
         given(purchaseOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/purchase-orders/overview"));
         given(salesOrderOverviewClient.getOverview()).willThrow(unavailable("/api/v1/sales-orders/overview"));
@@ -209,10 +206,7 @@ class DashboardOverviewServiceTest {
         JwtAuthenticationToken authentication = new JwtAuthenticationToken(jwt);
         SecurityContextHolder.getContext().setAuthentication(authentication);
         List<Authentication> seen = new CopyOnWriteArrayList<>();
-        given(itemCountClient.countActiveItems()).willAnswer(invocation -> {
-            seen.add(SecurityContextHolder.getContext().getAuthentication());
-            return ErpResponse.ok(new ItemActiveCountResponse(40L));
-        });
+        givenItem(40);
         given(purchaseOrderOverviewClient.getOverview()).willAnswer(invocation -> {
             seen.add(SecurityContextHolder.getContext().getAuthentication());
             return ErpResponse.ok(new PurchaseOrderOverviewResponse(2L, 4L, 1L));
@@ -225,7 +219,7 @@ class DashboardOverviewServiceTest {
 
         service.getOverview(HQ);
 
-        assertThat(seen).hasSize(3).allSatisfy(seenAuthentication ->
+        assertThat(seen).hasSize(2).allSatisfy(seenAuthentication ->
                 assertThat(seenAuthentication).isSameAs(authentication));
     }
 }

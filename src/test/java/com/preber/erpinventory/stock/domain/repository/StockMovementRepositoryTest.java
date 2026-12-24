@@ -15,6 +15,7 @@ import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpinventory.global.config.JpaAuditingConfig;
 import com.preber.erpinventory.global.jpa.ConstraintViolations;
+import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -26,6 +27,7 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,7 +43,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,12 +67,17 @@ class StockMovementRepositoryTest {
     private static final Instant DAY_2 = Instant.parse("2026-12-02T00:00:00Z");
     private static final Instant DAY_3 = Instant.parse("2026-12-03T00:00:00Z");
     private static final PageRequest FIRST_PAGE = PageRequest.of(0, 50);
+    // snapshotsForNameOrder의 부품명 순위
+    private static final Map<Long, Integer> ITEM_NAME_ORDER = Map.of(2L, 0, 1L, 1);
 
     @Autowired
     private StockMovementRepository stockMovementRepository;
 
     @Autowired
     private StockRepository stockRepository;
+
+    @Autowired
+    private ItemSnapshotRepository itemSnapshotRepository;
 
     @Autowired
     private WarehouseRepository warehouseRepository;
@@ -84,6 +90,8 @@ class StockMovementRepositoryTest {
     private Stock seoulItem1;
     private Stock seoulItem2;
     private Stock gangnamItem1;
+    // 이 테스트가 저장한 이력 ID. 공유 DB의 다른 테스트 이력을 결과에서 걸러 낸다.
+    private final List<Long> ownIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -100,6 +108,7 @@ class StockMovementRepositoryTest {
 
     private StockMovement save(StockMovement movement, Instant createdAt) {
         StockMovement saved = stockMovementRepository.save(movement);
+        ownIds.add(saved.getId());
         entityManager.flush();
         entityManager.createNativeQuery("UPDATE stock_movements SET created_at = ?1 WHERE id = ?2")
                 .setParameter(1, Timestamp.from(createdAt))
@@ -120,17 +129,95 @@ class StockMovementRepositoryTest {
 
     // 이 테스트가 만든 창고로 범위를 좁힌 조건. 공유 DB에 다른 테스트 데이터가 있어도 결과가 흔들리지 않게 한다.
     private StockMovementSearchCondition condition(Long warehouseId, Set<StockMovementResponseType> types) {
-        return new StockMovementSearchCondition(null, List.of(1L, 2L), null, warehouseId, null, types, null, null);
+        return new StockMovementSearchCondition(null, null, warehouseId, null, types, null, null);
     }
 
     private List<Long> searchIds(StockMovementSearchCondition condition) {
-        return stockMovementRepository.search(condition,
-                        new SortSpec<>(StockMovementSortField.CREATED_AT, Sort.Direction.ASC), Map.of(), FIRST_PAGE)
+        return stockMovementRepository.search(condition, null,
+                        new SortSpec<>(StockMovementSortField.CREATED_AT, Sort.Direction.ASC), FIRST_PAGE)
                 .getContent().stream()
-                .filter(movement -> List.of(seoul.getId(), gangnam.getId())
-                        .contains(movement.getStock().getWarehouse().getId()))
-                .map(StockMovement::getId)
+                .map(StockMovementSummaryQueryDto::id)
+                .filter(ownIds::contains)
                 .toList();
+    }
+
+    // 부품명 정렬용 스냅샷. 2번 부품이 1번보다 앞선다. 공유 DB에 남은 스냅샷보다 높은 버전으로 덮어쓴다.
+    private void snapshotsForNameOrder() {
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "나사", null, 10L, true, 1_000_000L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "가스켓", null, 10L, true, 1_000_000L, DAY_1);
+    }
+
+    @Test
+    @DisplayName("스냅샷 부품명 정렬은 이름 동률을 이력 ID로 정렬하고 없는 부품명은 양방향 모두 마지막이다")
+    void sortsBySnapshotNameAndKeepsMissingItems() {
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "오일", null, 10L, true, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "오일", null, 20L, false, 1L, DAY_1);
+        Stock unknown = stockRepository.save(stock(seoul, 3L, "OLD%SKU"));
+        StockMovement first = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement second = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        StockMovement missing = save(unknown, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        flushAndClear();
+        StockMovementSearchCondition condition = new StockMovementSearchCondition(null, null,
+                seoul.getId(), null, null, null, null);
+
+        for (Sort.Direction direction : Sort.Direction.values()) {
+            Page<StockMovementSummaryQueryDto> page = stockMovementRepository.search(condition, null,
+                    new SortSpec<>(StockMovementSortField.ITEM_NAME, direction), PageRequest.of(0, 2));
+            assertThat(page.getContent()).extracting(StockMovementSummaryQueryDto::id)
+                    .containsExactly(first.getId(), second.getId());
+            assertThat(page.getTotalElements()).isEqualTo(3);
+            assertThat(stockMovementRepository.search(condition, null,
+                    new SortSpec<>(StockMovementSortField.ITEM_NAME, direction), PageRequest.of(1, 2))
+                    .getContent()).extracting(StockMovementSummaryQueryDto::id).containsExactly(missing.getId());
+        }
+        Page<StockMovementSummaryQueryDto> literal = stockMovementRepository.search(condition, "%",
+                new SortSpec<>(StockMovementSortField.CREATED_AT, Sort.Direction.ASC), FIRST_PAGE);
+        assertThat(literal.getContent()).extracting(StockMovementSummaryQueryDto::id).containsExactly(missing.getId());
+        assertThat(literal.getContent().getFirst().itemName()).isNull();
+    }
+
+    @Test
+    @DisplayName("스냅샷 이름 변경은 과거 이력에도 적용되며 서울 날짜별 검색 건수를 일괄 조회한다")
+    void countsSnapshotSearchBySeoulDay() {
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "기존 이름", null, 10L, true, 1L, DAY_1);
+        itemSnapshotRepository.upsertUnlessOlder(1L, null, "엔진오일", null, 10L, true, 2L, DAY_2);
+        itemSnapshotRepository.upsertUnlessOlder(2L, null, "브레이크", null, 10L, true, 1L, DAY_1);
+        Instant beforeMidnight = Instant.parse("2026-12-01T14:59:59Z");
+        Instant midnight = Instant.parse("2026-12-01T15:00:00Z");
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, beforeMidnight);
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, midnight);
+        save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, midnight);
+        flushAndClear();
+        StockMovementSearchCondition condition = new StockMovementSearchCondition(null, null,
+                seoul.getId(), null, null, DAY_1, DAY_3);
+        LocalDate first = LocalDate.of(2026, 12, 1);
+
+        assertThat(stockMovementRepository.countMatching(condition, "오일")).isEqualTo(2);
+        assertThat(stockMovementRepository.countByDays(condition, "오일", List.of(first, first.plusDays(1))))
+                .containsExactly(new DailyMovementCountQueryDto(first, 1),
+                        new DailyMovementCountQueryDto(first.plusDays(1), 1));
+        assertThat(stockMovementRepository.countMatching(condition, "기존 이름")).isZero();
+    }
+
+    @Test
+    @DisplayName("범위 창고나 창고 ID만 있는 검색 건수와 날짜별 건수는 그 창고 이력만 센다")
+    void countsByWarehouseWithoutType() {
+        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
+        save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_1);
+        save(gangnamItem1, StockMovementType.INBOUND, StockReferenceType.SALES_ORDER, 1, DAY_2);
+        flushAndClear();
+        StockMovementSearchCondition branchScope = new StockMovementSearchCondition(
+                gangnam.getId(), null, null, null, null, DAY_1, DAY_3);
+        StockMovementSearchCondition hqWarehouse = new StockMovementSearchCondition(
+                null, null, gangnam.getId(), null, null, DAY_1, DAY_3);
+        LocalDate first = LocalDate.ofInstant(DAY_1, BusinessDate.ZONE);
+        LocalDate second = LocalDate.ofInstant(DAY_2, BusinessDate.ZONE);
+
+        for (StockMovementSearchCondition condition : List.of(branchScope, hqWarehouse)) {
+            assertThat(stockMovementRepository.countMatching(condition, null)).isEqualTo(2);
+            assertThat(stockMovementRepository.countByDays(condition, null, List.of(first, second)))
+                    .containsExactly(new DailyMovementCountQueryDto(first, 1), new DailyMovementCountQueryDto(second, 1));
+        }
     }
 
     @Nested
@@ -195,11 +282,11 @@ class StockMovementRepositoryTest {
         flushAndClear();
 
         StockMovementSearchCondition branchScope = new StockMovementSearchCondition(
-                gangnam.getId(), null, null, null, null, null, DAY_1, DAY_3);
+                gangnam.getId(), null, null, null, null, DAY_1, DAY_3);
         StockMovementSearchCondition hqType = new StockMovementSearchCondition(
-                null, List.of(1L, 2L), null, null, WarehouseType.HQ, null, DAY_1, DAY_3);
+                null, null, null, WarehouseType.HQ, null, DAY_1, DAY_3);
         StockMovementSearchCondition item2 = new StockMovementSearchCondition(
-                null, null, 2L, seoul.getId(), null, null, DAY_1, DAY_3);
+                null, 2L, seoul.getId(), null, null, DAY_1, DAY_3);
 
         assertThat(searchIds(branchScope)).containsExactly(gangnamDay2.getId());
         assertThat(searchIds(hqType)).containsExactly(seoulDay1.getId(), seoulDay2.getId());
@@ -207,17 +294,6 @@ class StockMovementRepositoryTest {
         assertThat(stockMovementRepository.countMatching(branchScope)).isEqualTo(1);
         assertThat(stockMovementRepository.countMatching(
                 condition(seoul.getId(), null).withCreatedPeriod(DAY_1, DAY_3))).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("부품 ID 목록 조건은 그 부품들의 이력만 찾는다")
-    void filtersByItemIds() {
-        save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
-        StockMovement item2 = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
-        flushAndClear();
-
-        assertThat(searchIds(new StockMovementSearchCondition(null, List.of(2L), null, seoul.getId(), null, null,
-                null, null))).containsExactly(item2.getId());
     }
 
     static Stream<Arguments> sortCases() {
@@ -238,20 +314,22 @@ class StockMovementRepositoryTest {
         saved.add(save(seoulItem1, StockMovementType.TRANSFER, StockReferenceType.TRANSFER, -5, DAY_2));
         saved.add(save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 5, DAY_2));
         flushAndClear();
-        // 부품명 순위: 2번 부품이 1번보다 앞선다
-        Map<Long, Integer> itemNameOrder = Map.of(2L, 0, 1L, 1);
-
-        Page<StockMovement> page = stockMovementRepository.search(
-                new StockMovementSearchCondition(null, List.of(1L, 2L), null, null, null, null, DAY_1, DAY_3),
-                new SortSpec<>(field, direction), itemNameOrder, FIRST_PAGE);
-        List<StockMovement> result = page.getContent().stream()
-                .filter(movement -> saved.stream().anyMatch(own -> own.getId().equals(movement.getId())))
+        snapshotsForNameOrder();
+        // 기록 시각을 바꾼 값으로 기대 순서를 계산하도록 다시 읽는다.
+        List<Long> expected = stockMovementRepository.findAllById(saved.stream().map(StockMovement::getId).toList())
+                .stream()
+                .sorted(expectedOrder(field, direction, ITEM_NAME_ORDER))
+                .map(StockMovement::getId)
                 .toList();
 
-        assertThat(result).hasSize(saved.size());
-        assertThat(result)
-                .as("정렬 결과 이력 ID %s", result.stream().map(StockMovement::getId).toList())
-                .isSortedAccordingTo(expectedOrder(field, direction, itemNameOrder));
+        Page<StockMovementSummaryQueryDto> page = stockMovementRepository.search(
+                new StockMovementSearchCondition(null, null, null, null, null, DAY_1, DAY_3), null,
+                new SortSpec<>(field, direction), FIRST_PAGE);
+        List<Long> result = page.getContent().stream().map(StockMovementSummaryQueryDto::id)
+                .filter(ownIds::contains)
+                .toList();
+
+        assertThat(result).containsExactlyElementsOf(expected);
     }
 
     // 저장소 정렬 규칙과 같은 기대 순서. 동률은 id 오름차순이고 기록 시각 내림차순만 id도 내림차순이다.
@@ -280,8 +358,6 @@ class StockMovementRepositoryTest {
         private static final Instant LAST_DAY = BASE.plus(2, ChronoUnit.DAYS);
         private static final Instant PERIOD_END = BASE.plus(3, ChronoUnit.DAYS);
         private static final int PAGE_SIZE = 2;
-        // 부품명 순위: 2번 부품이 1번보다 앞선다
-        private static final Map<Long, Integer> ITEM_NAME_ORDER = Map.of(2L, 0, 1L, 1);
 
         private List<StockMovement> all;
 
@@ -300,6 +376,7 @@ class StockMovementRepositoryTest {
                     save(seoulItem1, StockMovementType.OUTBOUND, StockReferenceType.SALES_ORDER, -2, BASE)
             ).map(StockMovement::getId).toList();
             flushAndClear();
+            snapshotsForNameOrder();
             // 기록 시각을 바꾼 값으로 기대 순서를 계산하도록 다시 읽는다.
             all = stockMovementRepository.findAllById(ids);
         }
@@ -325,10 +402,10 @@ class StockMovementRepositoryTest {
 
             assertThat(totalPages).as("두 페이지 이상이어야 페이지 경계를 확인할 수 있다").isGreaterThan(1);
             for (int pageNumber = 0; pageNumber < totalPages; pageNumber++) {
-                Page<StockMovement> page = stockMovementRepository.search(condition, sort, ITEM_NAME_ORDER,
+                Page<StockMovementSummaryQueryDto> page = stockMovementRepository.search(condition, null, sort,
                         PageRequest.of(pageNumber, PAGE_SIZE));
 
-                assertThat(page.getContent()).as("%d페이지", pageNumber).extracting(StockMovement::getId)
+                assertThat(page.getContent()).as("%d페이지", pageNumber).extracting(StockMovementSummaryQueryDto::id)
                         .containsExactlyElementsOf(expected.subList(pageNumber * PAGE_SIZE,
                                 Math.min((pageNumber + 1) * PAGE_SIZE, expected.size())));
                 assertThat(page.getTotalElements()).isEqualTo(expected.size());
@@ -346,27 +423,24 @@ class StockMovementRepositoryTest {
         BRANCH_WAREHOUSE_TYPE,
         SEOUL_WAREHOUSE,
         ITEM_1,
-        ITEM_IDS_2,
         FROM_NEXT_DAY,
         BRANCH_OUTBOUND;
 
         StockMovementSearchCondition condition(Long seoulId, Instant from, Instant to) {
             return switch (this) {
-                case ALL -> new StockMovementSearchCondition(null, null, null, null, null, null, from, to);
-                case OUTBOUND_TYPE -> new StockMovementSearchCondition(null, null, null, null, null,
+                case ALL -> new StockMovementSearchCondition(null, null, null, null, null, from, to);
+                case OUTBOUND_TYPE -> new StockMovementSearchCondition(null, null, null, null,
                         Set.of(StockMovementResponseType.OUTBOUND), from, to);
-                case INBOUND_OR_ADJUST_TYPE -> new StockMovementSearchCondition(null, null, null, null, null,
+                case INBOUND_OR_ADJUST_TYPE -> new StockMovementSearchCondition(null, null, null, null,
                         Set.of(StockMovementResponseType.INBOUND, StockMovementResponseType.ADJUST), from, to);
-                case BRANCH_WAREHOUSE_TYPE -> new StockMovementSearchCondition(null, null, null, null,
+                case BRANCH_WAREHOUSE_TYPE -> new StockMovementSearchCondition(null, null, null,
                         WarehouseType.BRANCH, null, from, to);
-                case SEOUL_WAREHOUSE -> new StockMovementSearchCondition(null, null, null, seoulId, null, null,
+                case SEOUL_WAREHOUSE -> new StockMovementSearchCondition(null, null, seoulId, null, null,
                         from, to);
-                case ITEM_1 -> new StockMovementSearchCondition(null, null, 1L, null, null, null, from, to);
-                case ITEM_IDS_2 -> new StockMovementSearchCondition(null, List.of(2L), null, null, null, null,
-                        from, to);
-                case FROM_NEXT_DAY -> new StockMovementSearchCondition(null, null, null, null, null, null,
+                case ITEM_1 -> new StockMovementSearchCondition(null, 1L, null, null, null, from, to);
+                case FROM_NEXT_DAY -> new StockMovementSearchCondition(null, null, null, null, null,
                         from.plus(1, ChronoUnit.DAYS), to);
-                case BRANCH_OUTBOUND -> new StockMovementSearchCondition(null, null, null, null,
+                case BRANCH_OUTBOUND -> new StockMovementSearchCondition(null, null, null,
                         WarehouseType.BRANCH, Set.of(StockMovementResponseType.OUTBOUND), from, to);
             };
         }
@@ -385,58 +459,10 @@ class StockMovementRepositoryTest {
                 case BRANCH_WAREHOUSE_TYPE -> branch;
                 case SEOUL_WAREHOUSE -> stock.getWarehouse().getId().equals(seoulId);
                 case ITEM_1 -> stock.getItemId() == 1L;
-                case ITEM_IDS_2 -> stock.getItemId() == 2L;
                 case FROM_NEXT_DAY -> !movement.getCreatedAt().isBefore(FilterSortAndPage.NEXT_DAY);
                 case BRANCH_OUTBOUND -> branch && outbound;
             };
         }
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(Sort.Direction.class)
-    @DisplayName("같은 부품명은 이력 ID 오름차순이고 부품명을 찾지 못한 이력은 양방향 모두 뒤에 온다")
-    void sortsEqualAndMissingItemNamesBeforePagination(Sort.Direction direction) {
-        Stock namedItem = stockRepository.save(stock(seoul, 3L, "SKU-3"));
-        Stock missingItem = stockRepository.save(stock(seoul, 4L, "SKU-4"));
-        StockMovement firstMissing = save(missingItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
-                1, DAY_1);
-        StockMovement firstSameName = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
-                1, DAY_1);
-        StockMovement differentName = save(namedItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
-                1, DAY_1);
-        StockMovement secondSameName = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
-                1, DAY_1);
-        StockMovement secondMissing = save(missingItem, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
-                1, DAY_1);
-        flushAndClear();
-
-        StockMovementSearchCondition condition = new StockMovementSearchCondition(
-                null, null, null, seoul.getId(), null, null, null, null);
-        SortSpec<StockMovementSortField> sort = new SortSpec<>(StockMovementSortField.ITEM_NAME, direction);
-        Map<Long, Integer> itemNameOrder = Map.of(1L, 0, 2L, 0, 3L, 1);
-
-        Page<StockMovement> firstPage = stockMovementRepository.search(condition, sort, itemNameOrder, PageRequest.of(0, 3));
-        Page<StockMovement> secondPage = stockMovementRepository.search(condition, sort, itemNameOrder, PageRequest.of(1, 3));
-
-        List<Long> expectedFirstPage = direction.isAscending()
-                ? List.of(firstSameName.getId(), secondSameName.getId(), differentName.getId())
-                : List.of(differentName.getId(), firstSameName.getId(), secondSameName.getId());
-        assertThat(firstPage.getContent()).extracting(StockMovement::getId).containsExactlyElementsOf(expectedFirstPage);
-        assertThat(secondPage.getContent()).extracting(StockMovement::getId)
-                .containsExactly(firstMissing.getId(), secondMissing.getId());
-    }
-
-    @Test
-    @DisplayName("부품명을 모두 찾지 못하면 내림차순 요청에서도 이력 ID 오름차순으로 정렬한다")
-    void sortsByIdWhenEveryItemNameIsMissing() {
-        StockMovement first = save(seoulItem2, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
-        StockMovement second = save(seoulItem1, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER, 1, DAY_1);
-        flushAndClear();
-
-        Page<StockMovement> page = stockMovementRepository.search(condition(seoul.getId(), null),
-                new SortSpec<>(StockMovementSortField.ITEM_NAME, Sort.Direction.DESC), Map.of(), FIRST_PAGE);
-
-        assertThat(page.getContent()).extracting(StockMovement::getId).containsExactly(first.getId(), second.getId());
     }
 
     @Test
