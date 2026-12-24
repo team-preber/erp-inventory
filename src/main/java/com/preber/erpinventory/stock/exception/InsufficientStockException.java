@@ -11,16 +11,22 @@ public class InsufficientStockException extends StockException {
 
     private static final String LINE_REASON = "가용 재고 %d개보다 많이 출고할 수 없습니다.";
 
-    private final List<FieldErrorResponse> errors;
+    private final List<LineShortage> shortages;
 
-    public InsufficientStockException(List<FieldErrorResponse> errors) {
+    public InsufficientStockException(List<LineShortage> shortages) {
         super(StockErrorCode.STOCK_INSUFFICIENT);
-        this.errors = List.copyOf(errors);
+        this.shortages = List.copyOf(shortages);
     }
 
-    // 요청의 index번째(0부터) 라인이 가용 재고보다 많을 때의 오류. 현장 출고와 판매 주문 출고가 같은 형식을 쓴다.
-    public static FieldErrorResponse lineError(int index, long available) {
-        return new FieldErrorResponse("lines[" + index + "].quantity",
-                String.format(Locale.ROOT, LINE_REASON, available));
+    // API 응답의 errors. 현장 출고와 판매 주문 출고가 같은 형식을 쓴다.
+    public List<FieldErrorResponse> getErrors() {
+        return shortages.stream()
+                .map(shortage -> new FieldErrorResponse("lines[" + shortage.lineIndex() + "].quantity",
+                        String.format(Locale.ROOT, LINE_REASON, shortage.availableQuantity())))
+                .toList();
+    }
+
+    // 요청의 lineIndex번째(0부터) 라인이 그때의 가용 재고보다 많다.
+    public record LineShortage(int lineIndex, long availableQuantity) {
     }
 }
