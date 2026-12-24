@@ -1,5 +1,6 @@
 package com.preber.erpinventory.warehouse.application.service;
 
+import com.preber.erpcommon.redis.lock.DistributedLock;
 import com.preber.erpcommon.web.request.PageRequestFactory;
 import com.preber.erpcommon.web.request.SortParser;
 import com.preber.erpcommon.web.request.SortSpec;
@@ -123,6 +124,14 @@ public class WarehouseService {
         warehouse.changeActive(request.active());
         warehouseRepository.flush();
         return WarehouseSummaryResponse.from(warehouse);
+    }
+
+    // Procurement의 구매 주문 등록과 같은 창고 락을 잡아, 진행 중 주문을 확인한 뒤 커밋할 때까지 새 주문이 생기지 않게 한다.
+    // 키는 Procurement의 PurchaseOrderLockedCreator와 같아야 한다. 바꾸면 두 서비스를 함께 바꾼다.
+    @DistributedLock(key = "'erp-inventory:lock:warehouse:' + #warehouseId", waitTime = 3)
+    @Transactional
+    public WarehouseSummaryResponse deactivateHqWarehouse(Long warehouseId) {
+        return changeWarehouseStatus(warehouseId, new WarehouseStatusUpdateRequest(false));
     }
 
     // HQ 상태 변경은 모든 HQ를 id 순서로 잠가 서로 직렬화한다.

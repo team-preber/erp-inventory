@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.preber.erpcommon.redis.autoconfigure.ErpLockWebAutoConfiguration;
+import com.preber.erpcommon.redis.lock.LockTimeoutException;
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
@@ -20,6 +22,7 @@ import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
 import com.preber.erpinventory.warehouse.application.service.WarehouseService;
+import com.preber.erpinventory.warehouse.application.service.WarehouseStatusChangeService;
 import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
@@ -46,7 +49,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * 역할별 접근은 WarehouseControllerAuthorizationTest가 맡고, 여기서는 모든 API를 허용하는 ADMIN 토큰으로 요청한다.
  */
 @WebMvcTest(WarehouseController.class)
-@ImportAutoConfiguration({ErpCommonWebAutoConfiguration.class, ErpSecurityAutoConfiguration.class})
+@ImportAutoConfiguration({ErpCommonWebAutoConfiguration.class, ErpLockWebAutoConfiguration.class,
+        ErpSecurityAutoConfiguration.class})
 class WarehouseControllerTest {
 
     private static final TestTokenFactory TOKENS = TestTokenFactory.fromTestKeys();
@@ -57,6 +61,9 @@ class WarehouseControllerTest {
 
     @MockitoBean
     private WarehouseService warehouseService;
+
+    @MockitoBean
+    private WarehouseStatusChangeService warehouseStatusChangeService;
 
     private static WarehouseSummaryResponse branchSummary(boolean active) {
         return new WarehouseSummaryResponse(102L, "WH-BR-001", "서울 강남지점 창고", WarehouseType.BRANCH,
@@ -383,11 +390,11 @@ class WarehouseControllerTest {
         @Test
         @DisplayName("활성 여부를 서비스에 넘기고 200을 반환한다")
         void changesStatus() {
-            given(warehouseService.changeWarehouseStatus(eq(102L), any())).willReturn(branchSummary(false));
+            given(warehouseStatusChangeService.changeWarehouseStatus(eq(102L), any())).willReturn(branchSummary(false));
 
             MvcTestResult result = patchJson("/api/v1/warehouses/102/status", "{\"active\": false}");
 
-            verify(warehouseService).changeWarehouseStatus(102L, new WarehouseStatusUpdateRequest(false));
+            verify(warehouseStatusChangeService).changeWarehouseStatus(102L, new WarehouseStatusUpdateRequest(false));
             assertThat(result).hasStatusOk();
             assertThat(result).bodyJson().extractingPath("$.data.active").isEqualTo(false);
         }
@@ -398,18 +405,29 @@ class WarehouseControllerTest {
             MvcTestResult result = patchJson("/api/v1/warehouses/102/status", "{}");
 
             assertInvalidFields(result, List.of("active"));
-            verify(warehouseService, never()).changeWarehouseStatus(any(), any());
+            verify(warehouseStatusChangeService, never()).changeWarehouseStatus(any(), any());
         }
 
         @Test
         @DisplayName("활성 지점이 있는 HQ 비활성화는 409 WAREHOUSE_HAS_ACTIVE_BRANCHES")
         void returnsConflict() {
-            given(warehouseService.changeWarehouseStatus(eq(1L), any()))
+            given(warehouseStatusChangeService.changeWarehouseStatus(eq(1L), any()))
                     .willThrow(new WarehouseException(WarehouseErrorCode.WAREHOUSE_HAS_ACTIVE_BRANCHES));
 
             MvcTestResult result = patchJson("/api/v1/warehouses/1/status", "{\"active\": false}");
 
             assertError(result, HttpStatus.CONFLICT, "WAREHOUSE_HAS_ACTIVE_BRANCHES");
+        }
+
+        @Test
+        @DisplayName("대기 시간 안에 창고 락을 얻지 못하면 409 LOCK_CONFLICT")
+        void returnsLockConflict() {
+            given(warehouseStatusChangeService.changeWarehouseStatus(eq(1L), any()))
+                    .willThrow(new LockTimeoutException("erp-inventory:lock:warehouse:1"));
+
+            MvcTestResult result = patchJson("/api/v1/warehouses/1/status", "{\"active\": false}");
+
+            assertError(result, HttpStatus.CONFLICT, "LOCK_CONFLICT");
         }
     }
 }

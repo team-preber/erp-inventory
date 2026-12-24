@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptLineRequest;
@@ -54,6 +55,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class PurchaseReceiptConcurrencyTest {
 
     private static final Duration LOCK_WAIT_TIMEOUT = Duration.ofSeconds(5);

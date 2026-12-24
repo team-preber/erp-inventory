@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.BDDMockito.given;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
@@ -51,6 +52,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class FieldOutboundConcurrencyTest {
 
     private static final long STEP_TIMEOUT_SECONDS = 10;

@@ -12,6 +12,11 @@ spring:
   # 직렬화, 재시도, DLT 기본값은 erp-common-kafka가 정한다. 컨테이너는 SPRING_KAFKA_BOOTSTRAP_SERVERS로 덮어쓴다.
   kafka:
     bootstrap-servers: localhost:9092
+  # 캐시별 TTL과 타입은 CacheConfig에 등록한다. 통계를 켜야 적중률(cache_gets_total)이 수집된다.
+  cache:
+    type: redis
+    redis:
+      enable-statistics: true
   # 다른 서비스 호출 시간 제한(ms). 응답이 늦으면 실패로 보고 요청을 막는다.
   cloud:
     openfeign:
@@ -51,6 +56,10 @@ erp:
     server-url: ${GATEWAY_URL:http://localhost:8080}
   security:
     issuer: ${JWT_ISSUER:erp-auth}
+  # 창고 비활성화와 구매 주문 등록을 서비스 사이에서 직렬화하는 분산 락. 연결 정보는 REDIS_HOST 등 환경 변수로 받는다.
+  redis:
+    lock:
+      enabled: true
   # 다른 서비스 호출 주소. 서비스 디스커버리를 쓰기 전까지 주소를 직접 넣는다.
   clients:
     procurement:

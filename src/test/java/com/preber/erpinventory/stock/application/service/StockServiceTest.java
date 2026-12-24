@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -32,6 +33,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -62,6 +64,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -90,7 +93,8 @@ class StockServiceTest {
 
     @BeforeEach
     void setUp() {
-        stockService = new StockService(stockRepository, stockMovementRepository, stockItemReader, warehouseRepository, CLOCK);
+        stockService = new StockService(stockRepository, stockMovementRepository, stockItemReader, warehouseRepository,
+                new StockOverviewCache(new ConcurrentMapCacheManager(StockOverviewCache.CACHE_NAME)), CLOCK);
     }
 
     private static ItemResponse item(long id, String sku, String name, long safetyQuantity, boolean active) {
@@ -173,6 +177,21 @@ class StockServiceTest {
 
         assertThat(stockService.getOverview(BRANCH_MANAGER)).isEqualTo(new StockOverviewResponse(4, 3, 2, 3));
         verifyNoInteractions(stockItemReader);
+    }
+
+    @Test
+    @DisplayName("전사 현황은 다시 집계하지 않고, 지점 현황은 캐시하지 않고 소속 창고로 매번 집계한다")
+    void cachesOnlyCompanyWideOverview() {
+        given(stockRepository.aggregateActiveWarehouseStocks(null)).willReturn(new StockOverviewQueryDto(40, 30, 20));
+        given(stockRepository.aggregateActiveWarehouseStocks(20L)).willReturn(new StockOverviewQueryDto(4, 3, 2));
+
+        for (int i = 0; i < 2; i++) {
+            assertThat(stockService.getOverview(ADMIN)).isEqualTo(new StockOverviewResponse(40, 30, 20, 0));
+            assertThat(stockService.getOverview(BRANCH_MANAGER)).isEqualTo(new StockOverviewResponse(4, 3, 2, 0));
+        }
+
+        verify(stockRepository, times(1)).aggregateActiveWarehouseStocks(null);
+        verify(stockRepository, times(2)).aggregateActiveWarehouseStocks(20L);
     }
 
     @Nested

@@ -9,6 +9,7 @@ import com.preber.erpcommon.kafka.event.EventEnvelope;
 import com.preber.erpcommon.kafka.producer.ErpKafkaPublisher;
 import com.preber.erpcommon.testsupport.container.EnableKafkaTestContainer;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -48,6 +49,7 @@ import tools.jackson.databind.exc.ValueInstantiationException;
 })
 @EnablePostgresTestContainer
 @EnableKafkaTestContainer
+@EnableRedisTestContainer
 class PurchaseOrderInboundListenerTest {
 
     private static final String COMMANDS = "erp.inventory.commands";
