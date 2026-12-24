@@ -15,6 +15,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -41,6 +42,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -59,6 +61,7 @@ public class StockService {
     private final StockMovementRepository stockMovementRepository;
     private final StockItemReader stockItemReader;
     private final WarehouseRepository warehouseRepository;
+    private final StockOverviewCache stockOverviewCache;
     private final Clock clock;
 
     // 재고 목록 조회 (IV-01)
@@ -84,8 +87,17 @@ public class StockService {
     // 재고 현황 조회 (IV-02)
     // 목록 검색 조건과 관계없이 권한 범위의 활성 창고 재고 행으로 집계한다.
     // 최근 조정 건수는 이력 목록과 같은 결과가 나오도록 비활성 창고의 조정도 센다.
+    // 전사 범위만 캐시한다. 캐시에 있을 때 DB 연결을 잡지 않도록 트랜잭션을 열지 않는다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StockOverviewResponse getOverview(AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
+        if (scope.isCompanyWide()) {
+            return stockOverviewCache.getCompanyWide(() -> aggregateOverview(scope));
+        }
+        return aggregateOverview(scope);
+    }
+
+    private StockOverviewResponse aggregateOverview(StockAccessScope scope) {
         StockOverviewQueryDto overview = stockRepository.aggregateActiveWarehouseStocks(scope.warehouseId());
         return StockOverviewResponse.of(overview.totalSkuCount(), overview.lowStockCount(),
                 overview.outOfStockCount(), countRecentAdjustments(scope));
