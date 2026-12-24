@@ -20,14 +20,18 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -181,14 +185,14 @@ class PurchaseOrderInboundListenerTest {
     }
 
     @Test
-    @DisplayName("판매 주문의 입고 명령은 내용이 달라도 오류 없이 넘긴다")
+    @DisplayName("판매 주문의 입고 명령은 내용이 달라도 DLT로 보내지 않고 넘긴다")
     void ignoresSalesOrderCommand() throws Exception {
         EventEnvelope<Map<String, Object>> salesOrder = EventEnvelope.command("InboundRequested", 1, "SalesOrder",
                 orderId, Map.of("lines", "형식이 다른 값"), Instant.now(), UUID.randomUUID(), null);
 
-        send(salesOrder);
-        sendAndAwaitNextCommand();
+        awaitConsumed(publisher.publish(COMMANDS, salesOrder).get(10, TimeUnit.SECONDS).getRecordMetadata());
 
+        assertThat(deadLetterKeys()).doesNotContain("SalesOrder:" + orderId);
         assertThat(replies(salesOrder.correlationId())).isEmpty();
         assertThat(quantityOf(existingItemId)).isEqualTo(12);
     }
@@ -228,6 +232,38 @@ class PurchaseOrderInboundListenerTest {
                 orderId, payload, Instant.now(), UUID.randomUUID(), null);
         send(next);
         awaitReplies(next.correlationId(), 1);
+    }
+
+    // 판매 주문은 키가 달라 다른 파티션에 들어갈 수 있으므로, 리스너가 커밋한 위치로 처리가 끝났는지 확인한다.
+    private void awaitConsumed(RecordMetadata sent) {
+        TopicPartition partition = new TopicPartition(sent.topic(), sent.partition());
+        try (Consumer<String, byte[]> consumer = consumerFactory.createConsumer(
+                PurchaseOrderInboundListener.CONSUMER, null)) {
+            await().pollInSameThread().atMost(TIMEOUT).until(() -> {
+                OffsetAndMetadata committed = consumer.committed(Set.of(partition)).get(partition);
+                return committed != null && committed.offset() > sent.offset();
+            });
+        }
+    }
+
+    private Set<String> deadLetterKeys() {
+        try (Consumer<String, byte[]> consumer = consumerFactory.createConsumer("dlt-keys", null)) {
+            List<TopicPartition> partitions = consumer.partitionsFor(COMMANDS + "-dlt").stream()
+                    .map(partition -> new TopicPartition(partition.topic(), partition.partition())).toList();
+            // DLT로 간 메시지가 하나도 없으면 토픽이 아직 없다.
+            if (partitions.isEmpty()) {
+                return Set.of();
+            }
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            Map<TopicPartition, Long> ends = consumer.endOffsets(partitions);
+            Set<String> keys = new HashSet<>();
+            await().pollInSameThread().atMost(TIMEOUT).until(() -> {
+                consumer.poll(Duration.ofMillis(200)).forEach(record -> keys.add(record.key()));
+                return partitions.stream().allMatch(partition -> consumer.position(partition) >= ends.get(partition));
+            });
+            return keys;
+        }
     }
 
     // 이 주문의 메시지가 DLT로 간 원인 예외
