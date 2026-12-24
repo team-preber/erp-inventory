@@ -9,6 +9,11 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  # 캐시별 TTL과 타입은 CacheConfig에 등록한다. 통계를 켜야 적중률(cache_gets_total)이 수집된다.
+  cache:
+    type: redis
+    redis:
+      enable-statistics: true
   # 다른 서비스 호출 시간 제한(ms). 응답이 늦으면 실패로 보고 요청을 막는다.
   cloud:
     openfeign:
