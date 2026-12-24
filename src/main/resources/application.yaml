@@ -48,6 +48,10 @@ erp:
     server-url: ${GATEWAY_URL:http://localhost:8080}
   security:
     issuer: ${JWT_ISSUER:erp-auth}
+  # 창고 비활성화와 구매 주문 등록을 서비스 사이에서 직렬화하는 분산 락. 연결 정보는 REDIS_HOST 등 환경 변수로 받는다.
+  redis:
+    lock:
+      enabled: true
   # 다른 서비스 호출 주소. 서비스 디스커버리를 쓰기 전까지 주소를 직접 넣는다.
   clients:
     procurement:

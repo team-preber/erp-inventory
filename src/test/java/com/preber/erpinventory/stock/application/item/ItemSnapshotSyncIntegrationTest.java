@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.stock.api.dto.request.ItemSnapshotBatchRequest;
 import com.preber.erpinventory.stock.api.dto.request.ItemSnapshotSyncRequest;
 import com.preber.erpinventory.stock.domain.model.ItemSnapshot;
@@ -18,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 @SpringBootTest
 @EnablePostgresTestContainer
+@EnableRedisTestContainer
 class ItemSnapshotSyncIntegrationTest {
 
     private static final long ITEM_ID = 601L;

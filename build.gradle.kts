@@ -42,6 +42,7 @@ dependencies {
     implementation("com.preber:erp-common-web:$erpCommonVersion")
     implementation("com.preber:erp-common-querydsl:$erpCommonVersion")
     implementation("com.preber:erp-common-security:$erpCommonVersion")
+    implementation("com.preber:erp-common-redis:$erpCommonVersion")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
