@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.infra.messaging;
+package com.preber.erpinventory.stock.infra.messaging.salesorder;
 
 import com.preber.erpcommon.kafka.event.EventEnvelope;
 import com.preber.erpinventory.stock.application.service.SalesOrderStockCommandService;

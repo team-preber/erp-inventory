@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.infra.messaging.dto;
+package com.preber.erpinventory.stock.infra.messaging.salesorder.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.preber.erpcommon.web.exception.BusinessException;

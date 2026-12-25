@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.infra.messaging.dto;
+package com.preber.erpinventory.stock.infra.messaging.salesorder.dto;
 
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockResponse;

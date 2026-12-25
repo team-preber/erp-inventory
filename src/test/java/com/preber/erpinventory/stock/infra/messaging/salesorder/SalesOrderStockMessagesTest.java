@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.infra.messaging;
+package com.preber.erpinventory.stock.infra.messaging.salesorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,9 +10,9 @@ import com.preber.erpinventory.stock.exception.InsufficientStockException;
 import com.preber.erpinventory.stock.exception.InsufficientStockException.LineShortage;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
-import com.preber.erpinventory.stock.infra.messaging.dto.SalesOrderStockCommandPayload;
-import com.preber.erpinventory.stock.infra.messaging.dto.SalesOrderStockCompletedPayload;
-import com.preber.erpinventory.stock.infra.messaging.dto.SalesOrderStockFailedPayload;
+import com.preber.erpinventory.stock.infra.messaging.salesorder.dto.SalesOrderStockCommandPayload;
+import com.preber.erpinventory.stock.infra.messaging.salesorder.dto.SalesOrderStockCompletedPayload;
+import com.preber.erpinventory.stock.infra.messaging.salesorder.dto.SalesOrderStockFailedPayload;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;

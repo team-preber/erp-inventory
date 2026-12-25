@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.infra.messaging;
+package com.preber.erpinventory.stock.infra.messaging.salesorder;
 
 import java.util.Set;
 import lombok.AccessLevel;
