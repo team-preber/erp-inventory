@@ -1,6 +1,7 @@
 package com.preber.erpinventory.stock.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
@@ -54,6 +55,8 @@ class StockOverviewCacheIntegrationTest {
         assertThat(stringRedisTemplate.keys(CACHE_KEYS)).isEmpty();
 
         StockOverviewResponse first = stockService.getOverview(ADMIN);
+        // 캐시 저장은 응답을 기다리지 않는다.
+        await().until(() -> stringRedisTemplate.hasKey(CACHE_KEY));
         assertThat(stringRedisTemplate.getExpire(CACHE_KEY, TimeUnit.SECONDS)).isBetween(20L, 30L);
         double acquired = acquiredConnections();
 
