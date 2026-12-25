@@ -25,6 +25,17 @@ spring:
           default:
             connect-timeout: 2000
             read-timeout: 3000
+      # 하위 서비스 장애 때 타임아웃까지 기다리지 않고 바로 실패한다. 회로 설정은 아래 resilience4j에 있다.
+      circuitbreaker:
+        enabled: true
+    circuitbreaker:
+      resilience4j:
+        # 토큰 전달이 요청 스레드의 보안 문맥을 읽으므로 Feign 호출을 다른 스레드로 넘기지 않는다.
+        disable-thread-pool: true
+      bulkhead:
+        resilience4j:
+          # 벌크헤드도 기본으로 스레드 풀을 써서 다른 스레드로 넘기므로 끈다.
+          enabled: false
   # JWT 검증. 공개키는 User/Auth의 서명 키와 짝이어야 하며 저장소에 두지 않고 환경 변수로 받는다.
   # 환경 변수가 없으면 로컬 개발용 키(tools/jwt/generate-dev-keys.sh로 생성)를 쓴다.
   # 필터 체인과 역할 검사는 erp-common-security가 자동 설정한다.
@@ -70,3 +81,18 @@ erp:
       url: ${USER_URL:http://localhost:8081}
     sales:
       url: ${SALES_URL:http://localhost:8085}
+
+# Feign 클라이언트(contextId)별 서킷 브레이커 기본 설정(global/config/FeignCircuitBreakerConfig).
+# 4xx는 하위 서비스가 정상 응답한 업무 오류라 실패로 세지 않는다. 값은 측정 근거가 없는 출발점이다.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException

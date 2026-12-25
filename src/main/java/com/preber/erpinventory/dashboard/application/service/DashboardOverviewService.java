@@ -13,6 +13,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.application.service.StockService;
 import com.preber.erpinventory.stock.domain.repository.ItemSnapshotRepository;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.annotation.PreDestroy;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -93,6 +94,9 @@ public class DashboardOverviewService {
         } catch (FeignException exception) {
             log.warn("대시보드 구매 주문 KPI 조회에 실패했습니다.", exception);
             return null;
+        } catch (CallNotPermittedException exception) {
+            log.warn("대시보드 구매 주문 KPI 조회가 차단됐습니다. reason={}", exception.getMessage());
+            return null;
         }
     }
 
@@ -102,6 +106,9 @@ public class DashboardOverviewService {
             return response == null || !response.hasAllCounts() ? null : response;
         } catch (FeignException exception) {
             log.warn("대시보드 발주 KPI 조회에 실패했습니다.", exception);
+            return null;
+        } catch (CallNotPermittedException exception) {
+            log.warn("대시보드 발주 KPI 조회가 차단됐습니다. reason={}", exception.getMessage());
             return null;
         }
     }

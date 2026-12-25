@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @FeignClient(name = "erp-procurement",
         contextId = "dashboardPurchaseOrderClient",
         url = "${erp.clients.procurement.url}",
-        path = "/api/v1/purchase-orders")
+        path = "/api/v1/purchase-orders", fallbackFactory = PurchaseOrderOverviewClientFallbackFactory.class)
 public interface PurchaseOrderOverviewClient {
 
     // 등록일과 관계없이 전체 기간으로 센다. 공급사, 창고 조건을 보내지 않으면 전사 기준이다.

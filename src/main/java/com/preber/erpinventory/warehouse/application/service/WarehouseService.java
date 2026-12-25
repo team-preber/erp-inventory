@@ -24,6 +24,7 @@ import com.preber.erpinventory.warehouse.exception.WarehouseException;
 import com.preber.erpinventory.warehouse.infra.client.procurement.ProcurementClient;
 import com.preber.erpinventory.warehouse.infra.client.procurement.dto.response.PurchaseOrderInProgressResponse;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -223,6 +224,9 @@ public class WarehouseService {
             response = procurementClient.getInProgress(warehouseId);
         } catch (FeignException exception) {
             log.warn("진행 중 구매 주문 조회에 실패했습니다. warehouseId={}", warehouseId, exception);
+            throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
+        } catch (CallNotPermittedException exception) {
+            log.warn("진행 중 구매 주문 조회가 차단됐습니다. warehouseId={}, reason={}", warehouseId, exception.getMessage());
             throw new WarehouseException(WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
         }
         if (response == null || response.getData() == null || response.getData().inProgress() == null) {

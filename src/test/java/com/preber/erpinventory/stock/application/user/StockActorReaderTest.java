@@ -1,5 +1,6 @@
 package com.preber.erpinventory.stock.application.user;
 
+import static com.preber.erpinventory.support.CircuitBreakerFixture.callNotPermitted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
@@ -60,6 +61,14 @@ class StockActorReaderTest {
     @DisplayName("User 호출이 404를 포함해 실패하면 처리자 없음으로 보지 않고 USER_SERVICE_UNAVAILABLE이다")
     void mapsFeignFailure(int status) {
         given(userClient.getUser(USER_ID)).willThrow(errorStatus(status));
+
+        assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
+    }
+
+    @Test
+    @DisplayName("서킷 브레이커가 차단해도 USER_SERVICE_UNAVAILABLE이다")
+    void mapsOpenCircuit() {
+        given(userClient.getUser(USER_ID)).willThrow(callNotPermitted());
 
         assertUnavailable(catchThrowable(() -> stockActorReader.readActor(USER_ID)));
     }

@@ -8,7 +8,8 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
-@FeignClient(name = "erp-item", url = "${erp.clients.item.url}", path = "/internal/v1/items")
+@FeignClient(name = "erp-item", url = "${erp.clients.item.url}",
+        path = "/internal/v1/items", fallbackFactory = ItemClientFallbackFactory.class)
 public interface ItemClient {
 
     // 부품 일괄 조회. 찾은 부품만 요청한 ID 순서로 오고, 없는 ID는 빠진다.
