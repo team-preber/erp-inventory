@@ -33,8 +33,8 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
-import com.preber.erpinventory.stock.application.count.StockCountCache;
-import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
+import com.preber.erpinventory.stock.application.count.StockCounter;
+import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -59,6 +59,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -69,7 +70,12 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
@@ -97,13 +103,35 @@ class StockServiceTest {
     @Mock
     private WarehouseRepository warehouseRepository;
 
+    private AnnotationConfigApplicationContext cachingContext;
     private StockService stockService;
 
+    // 캐시 애너테이션은 스프링 프록시에서만 동작하므로 캐시를 쓰는 두 빈은 컨텍스트에서 꺼낸다.
     @BeforeEach
     void setUp() {
+        cachingContext = new AnnotationConfigApplicationContext();
+        cachingContext.register(CachingTestConfig.class);
+        cachingContext.registerBean(StockCounter.class, () -> new StockCounter(stockRepository));
+        cachingContext.registerBean(StockOverviewReader.class,
+                () -> new StockOverviewReader(stockRepository, stockMovementRepository, CLOCK));
+        cachingContext.refresh();
         stockService = new StockService(stockRepository, stockMovementRepository, stockItemReader, warehouseRepository,
-                new StockOverviewCache(new ConcurrentMapCacheManager(StockOverviewCache.CACHE_NAME)),
-                new StockCountCache(new ConcurrentMapCacheManager(StockCountCache.CACHE_NAME)), CLOCK);
+                cachingContext.getBean(StockOverviewReader.class), cachingContext.getBean(StockCounter.class));
+    }
+
+    @AfterEach
+    void tearDown() {
+        cachingContext.close();
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableCaching
+    static class CachingTestConfig {
+
+        @Bean
+        CacheManager cacheManager() {
+            return new ConcurrentMapCacheManager(StockOverviewReader.CACHE_NAME, StockCounter.CACHE_NAME);
+        }
     }
 
     private static ItemResponse item(long id, String sku, String name, long safetyQuantity, boolean active) {

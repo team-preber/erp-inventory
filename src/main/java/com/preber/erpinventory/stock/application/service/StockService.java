@@ -5,7 +5,6 @@ import com.preber.erpcommon.web.request.SortParser;
 import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
-import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.CurrentStockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.CurrentStockResponse;
@@ -14,15 +13,12 @@ import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
-import com.preber.erpinventory.stock.application.count.StockCountCache;
+import com.preber.erpinventory.stock.application.count.StockCounter;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
-import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
+import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
-import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
-import com.preber.erpinventory.stock.domain.repository.StockMovementSearchCondition;
-import com.preber.erpinventory.stock.domain.repository.StockOverviewQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.domain.repository.StockSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockSortField;
@@ -32,14 +28,10 @@ import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse
 import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
 import com.preber.erpinventory.warehouse.exception.WarehouseException;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -57,16 +49,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class StockService {
 
-    private static final int RECENT_ADJUSTMENT_DAYS = 7;
     private static final int RECENT_MOVEMENT_LIMIT = 5;
 
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
     private final StockItemReader stockItemReader;
     private final WarehouseRepository warehouseRepository;
-    private final StockOverviewCache stockOverviewCache;
-    private final StockCountCache stockCountCache;
-    private final Clock clock;
+    private final StockOverviewReader stockOverviewReader;
+    private final StockCounter stockCounter;
 
     // 재고 목록 조회 (IV-01)
     public PageResponse<StockSummaryResponse> getStocks(StockSearchRequest request, AuthenticatedUser user) {
@@ -89,16 +79,8 @@ public class StockService {
         List<StockSummaryQueryDto> rows = stockRepository.search(condition, sort, page);
 
         return PageResponse.from(PageableExecutionUtils
-                .getPage(rows, page, () -> countStocks(condition, rows.isEmpty()))
+                .getPage(rows, page, () -> stockCounter.count(condition, rows.isEmpty()))
                 .map(StockSummaryResponse::of));
-    }
-
-    // 범위를 벗어난 페이지는 저장된 건수가 틀렸을 수 있으므로 다시 세어 실제 마지막 페이지를 알려 준다.
-    private long countStocks(StockSearchCondition condition, boolean outOfRange) {
-        if (outOfRange || !condition.isUnfilteredCompanyWide()) {
-            return stockRepository.countMatching(condition);
-        }
-        return stockCountCache.getCompanyWide(() -> stockRepository.countMatching(condition));
     }
 
     // 재고 현황 조회 (IV-02)
@@ -107,17 +89,7 @@ public class StockService {
     // 전사 범위만 캐시한다. 캐시에 있을 때 DB 연결을 잡지 않도록 트랜잭션을 열지 않는다.
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StockOverviewResponse getOverview(AuthenticatedUser user) {
-        StockAccessScope scope = StockAccessScope.of(user);
-        if (scope.isCompanyWide()) {
-            return stockOverviewCache.getCompanyWide(() -> aggregateOverview(scope));
-        }
-        return aggregateOverview(scope);
-    }
-
-    private StockOverviewResponse aggregateOverview(StockAccessScope scope) {
-        StockOverviewQueryDto overview = stockRepository.aggregateActiveWarehouseStocks(scope.warehouseId());
-        return StockOverviewResponse.of(overview.totalSkuCount(), overview.lowStockCount(),
-                overview.outOfStockCount(), countRecentAdjustments(scope));
+        return stockOverviewReader.read(StockAccessScope.of(user));
     }
 
     public ItemStockResponse getItemStock(Long itemId, AuthenticatedUser user) {
@@ -161,17 +133,6 @@ public class StockService {
         return distinctItemIds.stream()
                 .map(itemId -> StockQuantityInternalResponse.of(itemId, quantities.getOrDefault(itemId, 0L)))
                 .toList();
-    }
-
-    // 오늘 포함 최근 7개 서울 달력일. 종료 시각은 내일 00:00 미만이다.
-    private long countRecentAdjustments(StockAccessScope scope) {
-        LocalDate today = BusinessDate.today(clock);
-        Instant from = today.minusDays(RECENT_ADJUSTMENT_DAYS - 1).atStartOfDay(BusinessDate.ZONE).toInstant();
-        Instant to = today.plusDays(1).atStartOfDay(BusinessDate.ZONE).toInstant();
-
-        // 권한 범위와 기간에 해당하는 재고 변동 중 수동 조정만 센다.
-        return stockMovementRepository.countMatching(new StockMovementSearchCondition(
-                scope.warehouseId(), null, null, null, Set.of(StockMovementResponseType.ADJUST), from, to));
     }
 
     // 공백뿐인 검색어는 검색 조건이 없는 것으로 처리한다.
