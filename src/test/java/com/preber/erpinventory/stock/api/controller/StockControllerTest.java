@@ -12,7 +12,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
-import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
@@ -40,6 +39,7 @@ import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
 import com.preber.erpinventory.stock.domain.model.StockInputMethod;
 import com.preber.erpinventory.stock.exception.InsufficientStockException;
+import com.preber.erpinventory.stock.exception.InsufficientStockException.LineShortage;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -550,8 +550,7 @@ class StockControllerTest {
         @DisplayName("가용 재고가 부족하면 409 STOCK_INSUFFICIENT와 부족한 품목별 errors를 반환한다")
         void returnsInsufficientErrors() {
             given(fieldOutboundService.register(any(), anyString(), any())).willThrow(new InsufficientStockException(List.of(
-                    new FieldErrorResponse("lines[0].quantity", "가용 재고 1개보다 많이 출고할 수 없습니다."),
-                    new FieldErrorResponse("lines[1].quantity", "가용 재고 0개보다 많이 출고할 수 없습니다."))));
+                    new LineShortage(0, 1), new LineShortage(1, 0))));
 
             MvcTestResult result = register(Role.BRANCH_STAFF, "fo-001", BODY);
 
