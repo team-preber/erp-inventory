@@ -14,6 +14,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
+import com.preber.erpinventory.stock.application.count.StockCountCache;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
 import com.preber.erpinventory.stock.domain.model.Stock;
@@ -26,6 +27,7 @@ import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.domain.repository.StockSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockSortField;
 import com.preber.erpinventory.stock.domain.repository.StockStatusFilter;
+import com.preber.erpinventory.stock.domain.repository.StockSummaryQueryDto;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.support.PageableExecutionUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,6 +65,7 @@ public class StockService {
     private final StockItemReader stockItemReader;
     private final WarehouseRepository warehouseRepository;
     private final StockOverviewCache stockOverviewCache;
+    private final StockCountCache stockCountCache;
     private final Clock clock;
 
     // 재고 목록 조회 (IV-01)
@@ -79,9 +83,22 @@ public class StockService {
         PageRequest page = PageRequestFactory.of(request.page(), request.size());
         StockStatusFilter status = request.status() == null
                 ? null : StockStatusFilter.valueOf(request.status().name());
+
         StockSearchCondition condition = new StockSearchCondition(
                 scope.warehouseId(), request.warehouseIds(), normalizedKeyword(request.keyword()), status);
-        return PageResponse.from(stockRepository.search(condition, sort, page).map(StockSummaryResponse::of));
+        List<StockSummaryQueryDto> rows = stockRepository.search(condition, sort, page);
+
+        return PageResponse.from(PageableExecutionUtils
+                .getPage(rows, page, () -> countStocks(condition, rows.isEmpty()))
+                .map(StockSummaryResponse::of));
+    }
+
+    // 범위를 벗어난 페이지는 저장된 건수가 틀렸을 수 있으므로 다시 세어 실제 마지막 페이지를 알려 준다.
+    private long countStocks(StockSearchCondition condition, boolean outOfRange) {
+        if (outOfRange || !condition.isUnfilteredCompanyWide()) {
+            return stockRepository.countMatching(condition);
+        }
+        return stockCountCache.getCompanyWide(() -> stockRepository.countMatching(condition));
     }
 
     // 재고 현황 조회 (IV-02)
