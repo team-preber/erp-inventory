@@ -422,4 +422,61 @@ class SalesOrderStockServiceTest {
             assertThat(movementCount()).isZero();
         }
     }
+
+    @Nested
+    @DisplayName("Kafka 명령의 입고")
+    class ReceiveShipped {
+
+        private SalesOrderStockRequest receipt() {
+            return request(branchWarehouse, "박스 1개 파손", line(2, secondItemId, 10), line(1, firstItemId, 20));
+        }
+
+        @Test
+        @DisplayName("Item을 부르지 않고 출고 원장의 부품 코드로 지점 재고 행을 만들어 더한다")
+        void usesShippedItemSku() {
+            salesOrderStockService.ship(shipment());
+
+            SalesOrderStockResponse response = salesOrderStockService.receiveShipped(receipt());
+
+            assertThat(response.movements()).containsExactly(
+                    new SalesOrderStockMovementResponse(1, firstItemId, 20, 0, 20),
+                    new SalesOrderStockMovementResponse(2, secondItemId, 10, 0, 10));
+            assertThat(jdbcTemplate.queryForList("SELECT item_sku FROM stocks WHERE warehouse_id = ? ORDER BY item_id",
+                    String.class, branchWarehouse.getId()))
+                    .containsExactly("SKU-" + firstItemId, "SKU-" + secondItemId);
+            verifyNoInteractions(stockItemReader);
+        }
+
+        @Test
+        @DisplayName("API로 이미 입고한 주문이면 재고를 다시 더하지 않고 처음 결과를 돌려준다")
+        void replaysReceiptAppliedByApi() {
+            SalesOrderStockResponse first = salesOrderStockService.receive(receipt());
+
+            assertThat(salesOrderStockService.receiveShipped(receipt())).isEqualTo(first);
+            assertThat(currentQuantity(branchWarehouse, firstItemId)).isEqualTo(20);
+            assertThat(movementCount()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("출고 원장이 없어도 지점에 재고 행이 있는 부품은 더한다")
+        void addsToExistingStockWithoutShipment() {
+            saveStock(branchWarehouse, firstItemId, 3);
+
+            salesOrderStockService.receiveShipped(request(branchWarehouse, null, line(1, firstItemId, 20)));
+
+            assertThat(currentQuantity(branchWarehouse, firstItemId)).isEqualTo(23);
+        }
+
+        @Test
+        @DisplayName("재고 행도 출고 원장도 없는 부품은 STOCK_ITEM_NOT_FOUND이고 앞 라인도 롤백한다")
+        void rejectsUnknownItem() {
+            saveStock(branchWarehouse, firstItemId, 3);
+
+            assertErrorCode(catchThrowable(() -> salesOrderStockService.receiveShipped(
+                            request(branchWarehouse, null, line(1, firstItemId, 20), line(2, secondItemId, 10)))),
+                    StockErrorCode.STOCK_ITEM_NOT_FOUND);
+            assertThat(currentQuantity(branchWarehouse, firstItemId)).isEqualTo(3);
+            assertThat(movementCount()).isZero();
+        }
+    }
 }

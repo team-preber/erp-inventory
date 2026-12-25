@@ -24,9 +24,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.support.PageableExecutionUtils;
 
 @RequiredArgsConstructor
 public class StockRepositoryImpl implements StockRepositoryCustom {
@@ -34,20 +32,30 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
     private final JPAQueryFactory queryFactory;
 
     @Override
-    public Page<StockSummaryQueryDto> search(StockSearchCondition condition, SortSpec<StockSortField> sort,
-                                          Pageable pageable) {
-        BooleanExpression[] where = conditionsOf(condition);
-        List<StockSummaryQueryDto> content = withSnapshot(queryFactory.select(new QStockSummaryQueryDto(
-                stock.id, stock.itemId, stock.itemSku, itemSnapshot.itemName, warehouse.id, warehouse.name,
-                stock.currentQuantity, safetyQuantity(), lastAdjustedAt())))
-                .where(where)
+    public List<StockSummaryQueryDto> search(StockSearchCondition condition, SortSpec<StockSortField> sort,
+                                             Pageable pageable) {
+        return withExistingSnapshot(selectSummary())
+                .where(conditionsOf(condition))
                 .orderBy(orderOf(sort))
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
+    }
 
-        return PageableExecutionUtils.getPage(content, pageable,
-                () -> withSnapshot(queryFactory.select(stock.count())).where(where).fetchOne());
+    private JPAQuery<StockSummaryQueryDto> selectSummary() {
+        return queryFactory.select(new QStockSummaryQueryDto(
+                stock.id, stock.itemId, stock.itemSku, itemSnapshot.itemName, warehouse.id, warehouse.name,
+                stock.currentQuantity, safetyQuantity(), lastAdjustedAt()));
+    }
+
+    @Override
+    public long countMatching(StockSearchCondition condition) {
+        // 검색어가 있으면 내부 조인으로 맞는 부품을 먼저 찾고 그 부품의 재고만 센다.
+        // 없으면 외부 조인을 쓴다. 스냅샷을 쓰지 않는 조건이면 PostgreSQL이 조인을 생략한다.
+        JPAQuery<Long> query = queryFactory.select(stock.count());
+        Long count = (hasKeyword(condition.keyword()) ? withExistingSnapshot(query) : withSnapshot(query))
+                .where(conditionsOf(condition)).fetchOne();
+        return count == null ? 0 : count;
     }
 
     @Override
@@ -71,21 +79,34 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
                 .leftJoin(itemSnapshot).on(itemSnapshot.itemId.eq(stock.itemId));
     }
 
+    // 부품을 등록하면 스냅샷이 생기므로 재고의 부품에는 스냅샷이 있다고 본다. 없는 재고는 목록에 나오지 않는다.
+    // 내부 조인이어야 PostgreSQL이 부품명 인덱스 순서로 읽다가 한 페이지에서 멈춘다.
+    private <T> JPAQuery<T> withExistingSnapshot(JPAQuery<T> query) {
+        return query.from(stock)
+                .join(stock.warehouse, warehouse)
+                .join(itemSnapshot).on(itemSnapshot.itemId.eq(stock.itemId));
+    }
+
     private BooleanExpression[] conditionsOf(StockSearchCondition condition) {
         return new BooleanExpression[] {
                 warehouse.active.isTrue(),
                 warehouseIdEq(condition.scopeWarehouseId()),
                 warehouseIdIn(condition.warehouseIds()),
-                keywordMatches(condition.keyword()),
+                keywordMatches(condition),
                 statusMatches(condition.status())
         };
     }
 
-    private BooleanExpression keywordMatches(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
+    private BooleanExpression keywordMatches(StockSearchCondition condition) {
+        String keyword = condition.keyword();
+        if (!hasKeyword(keyword)) {
             return null;
         }
-        return stock.itemSku.containsIgnoreCase(keyword).or(itemSnapshot.itemName.containsIgnoreCase(keyword));
+        return itemSnapshot.sku.containsIgnoreCase(keyword).or(itemSnapshot.itemName.containsIgnoreCase(keyword));
+    }
+
+    private static boolean hasKeyword(String keyword) {
+        return keyword != null && !keyword.isBlank();
     }
 
     private NumberExpression<Long> safetyQuantity() {
@@ -145,10 +166,8 @@ public class StockRepositoryImpl implements StockRepositoryCustom {
             case STATUS -> statusRank();
             default -> throw new IllegalArgumentException("Unsupported sort field: " + sort.field());
         };
-        return new OrderSpecifier<?>[] {
-                (ascending ? key.asc() : key.desc()).nullsLast(),
-                stock.id.asc()
-        };
+        // 정렬 값은 모두 NULL이 아니다. NULLS LAST를 붙이면 내림차순에서 인덱스 순서로 읽지 못한다.
+        return new OrderSpecifier<?>[] {ascending ? key.asc() : key.desc(), stock.id.asc()};
     }
 
     private JPQLSubQuery<Instant> lastAdjustedAt() {

@@ -47,6 +47,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -75,13 +76,16 @@ class PurchaseReceiptServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private PurchaseReceiptService purchaseReceiptService;
     private Warehouse warehouse;
 
     @BeforeEach
     void setUp() {
         purchaseReceiptService = new PurchaseReceiptService(stockRepository, stockMovementRepository,
-                warehouseRepository, stockItemReader, new TransactionTemplate(transactionManager));
+                warehouseRepository, stockItemReader, new TransactionTemplate(transactionManager), eventPublisher);
         warehouse = hqWithId(1L, "WH-HQ-001", "서울 창고");
     }
 
@@ -264,6 +268,18 @@ class PurchaseReceiptServiceTest {
             assertThat(response).isEqualTo(new PurchaseReceiptResponse(true, ORDER_ID, ORDER_NUMBER, 1L, APPLIED_AT,
                     List.of(new PurchaseReceiptMovementResponse(1, 214L, 200, 12, 212),
                             new PurchaseReceiptMovementResponse(2, 215L, 50, 0, 50))));
+        }
+
+        @Test
+        @DisplayName("처리자나 메모가 달라도 창고, 부품, 수량이 같으면 이미 반영된 입고로 본다")
+        void replaysWhenOnlyActorOrMemoDiffers() {
+            given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(receivedLedger());
+
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(new PurchaseReceiptRequest(
+                    ORDER_ID, ORDER_NUMBER, 1L, 99L, "다른 메모", twoLines().lines()));
+
+            assertThat(response.received()).isTrue();
+            verify(stockMovementRepository, never()).saveAllAndFlush(anyList());
         }
 
         @Test

@@ -1,6 +1,5 @@
 package com.preber.erpinventory.stock.application.service;
 
-import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpinventory.global.jpa.ConstraintViolations;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.time.BusinessDate;
@@ -15,6 +14,7 @@ import com.preber.erpinventory.stock.domain.model.StockReferenceType;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.exception.InsufficientStockException;
+import com.preber.erpinventory.stock.exception.InsufficientStockException.LineShortage;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
@@ -167,17 +167,17 @@ public class FieldOutboundService {
 
     // 모든 품목을 먼저 검사해 부족한 품목을 한 번에 알려 준다. 재고 행이 없으면 가용 재고 0이다.
     private static void validateAvailable(List<FieldOutboundLineRequest> lines, Map<Long, Stock> stocks) {
-        List<FieldErrorResponse> errors = new ArrayList<>();
+        List<LineShortage> shortages = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             FieldOutboundLineRequest line = lines.get(index);
             Stock stock = stocks.get(line.itemId());
             long available = stock == null ? 0 : stock.getAvailableQuantity();
             if (line.quantity() > available) {
-                errors.add(InsufficientStockException.lineError(index, available));
+                shortages.add(new LineShortage(index, available));
             }
         }
-        if (!errors.isEmpty()) {
-            throw new InsufficientStockException(errors);
+        if (!shortages.isEmpty()) {
+            throw new InsufficientStockException(shortages);
         }
     }
 

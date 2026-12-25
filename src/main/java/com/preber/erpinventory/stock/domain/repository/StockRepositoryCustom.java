@@ -4,12 +4,13 @@ import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import java.util.Collection;
 import java.util.List;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 public interface StockRepositoryCustom {
 
-    Page<StockSummaryQueryDto> search(StockSearchCondition condition, SortSpec<StockSortField> sort, Pageable pageable);
+    List<StockSummaryQueryDto> search(StockSearchCondition condition, SortSpec<StockSortField> sort, Pageable pageable);
+
+    long countMatching(StockSearchCondition condition);
 
     StockOverviewQueryDto aggregateActiveWarehouseStocks(Long scopeWarehouseId);
 

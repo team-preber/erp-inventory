@@ -9,13 +9,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.security.testfixture.TestTokenFactory;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
-import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockResponse;
 import com.preber.erpinventory.stock.application.service.SalesOrderStockService;
 import com.preber.erpinventory.stock.exception.InsufficientStockException;
+import com.preber.erpinventory.stock.exception.InsufficientStockException.LineShortage;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.warehouse.exception.WarehouseErrorCode;
@@ -120,7 +120,7 @@ class SalesOrderStockInternalControllerTest {
         @DisplayName("재고가 부족하면 409 STOCK_INSUFFICIENT와 부족한 라인별 errors를 반환한다")
         void returnsInsufficientErrors() {
             given(salesOrderStockService.ship(any())).willThrow(new InsufficientStockException(List.of(
-                    new FieldErrorResponse("lines[1].quantity", "가용 재고 3개보다 많이 출고할 수 없습니다."))));
+                    new LineShortage(1, 3))));
 
             MvcTestResult result = post(SHIPMENT_URI, BODY, TOKENS.validToken("ADMIN"));
 

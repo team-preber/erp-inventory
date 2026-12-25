@@ -13,6 +13,7 @@ import com.preber.erpinventory.warehouse.api.dto.request.WarehouseUpdateRequest;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseInternalResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseResponse;
 import com.preber.erpinventory.warehouse.api.dto.response.WarehouseSummaryResponse;
+import com.preber.erpinventory.warehouse.application.event.WarehouseActiveChanged;
 import com.preber.erpinventory.warehouse.domain.model.Warehouse;
 import com.preber.erpinventory.warehouse.domain.model.WarehouseType;
 import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
@@ -26,6 +27,7 @@ import feign.FeignException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,7 @@ public class WarehouseService {
 
     private final WarehouseRepository warehouseRepository;
     private final ProcurementClient procurementClient;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PageResponse<WarehouseSummaryResponse> getWarehouses(WarehouseSearchRequest request) {
         SortSpec<WarehouseSortField> sort =
@@ -121,6 +124,10 @@ public class WarehouseService {
             case BRANCH -> lockBranchForStatusChange(warehouseId, request.active());
         };
 
+        if (warehouse.isActive() != request.active()) {
+            // 창고 활성 여부가 커밋되면 캐시한 전사 재고 건수를 지우게 한다.
+            eventPublisher.publishEvent(new WarehouseActiveChanged(warehouseId));
+        }
         warehouse.changeActive(request.active());
         warehouseRepository.flush();
         return WarehouseSummaryResponse.from(warehouse);
