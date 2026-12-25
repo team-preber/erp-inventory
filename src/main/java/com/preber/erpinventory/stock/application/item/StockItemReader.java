@@ -9,6 +9,7 @@ import com.preber.erpinventory.stock.infra.client.item.dto.request.ItemBatchRequ
 import com.preber.erpinventory.stock.infra.client.item.dto.response.CategoryResponse;
 import com.preber.erpinventory.stock.infra.client.item.dto.response.ItemResponse;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -62,6 +63,9 @@ public class StockItemReader {
         } catch (FeignException exception) {
             log.warn("분류 조회에 실패했습니다. categoryIds={}", categoryIds, exception);
             throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        } catch (CallNotPermittedException exception) {
+            log.warn("분류 조회가 차단됐습니다. reason={}", exception.getMessage());
+            throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
         List<CategoryResponse> categories = response == null ? null : response.getData();
         if (categories == null) {
@@ -78,6 +82,9 @@ public class StockItemReader {
             response = itemClient.getItems(new ItemBatchRequest(itemIds));
         } catch (FeignException exception) {
             log.warn("부품 일괄 조회에 실패했습니다. itemIds={}", itemIds, exception);
+            throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        } catch (CallNotPermittedException exception) {
+            log.warn("부품 일괄 조회가 차단됐습니다. reason={}", exception.getMessage());
             throw new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
         if (response == null || response.getData() == null) {

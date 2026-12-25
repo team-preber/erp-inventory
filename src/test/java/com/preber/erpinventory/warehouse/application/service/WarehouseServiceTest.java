@@ -1,5 +1,6 @@
 package com.preber.erpinventory.warehouse.application.service;
 
+import static com.preber.erpinventory.support.CircuitBreakerFixture.callNotPermitted;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.branchWithId;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.hqWithId;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -436,6 +437,19 @@ class WarehouseServiceTest {
                     Map.of(), null, StandardCharsets.UTF_8, null);
             given(procurementClient.getInProgress(1L))
                     .willThrow(new RetryableException(-1, "Connection refused", Request.HttpMethod.GET, (Long) null, request));
+
+            Throwable thrown = catchThrowable(() ->
+                    warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));
+
+            assertErrorCode(thrown, WarehouseErrorCode.PURCHASE_ORDER_CHECK_UNAVAILABLE);
+            assertThat(seoul.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("서킷 브레이커가 차단해도 PURCHASE_ORDER_CHECK_UNAVAILABLE이고 비활성화하지 않는다")
+        void rejectsWhenProcurementIsBlocked() {
+            givenDeactivatableHq();
+            given(procurementClient.getInProgress(1L)).willThrow(callNotPermitted());
 
             Throwable thrown = catchThrowable(() ->
                     warehouseService.changeWarehouseStatus(1L, new WarehouseStatusUpdateRequest(false)));

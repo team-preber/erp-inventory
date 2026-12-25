@@ -3,6 +3,7 @@ package com.preber.erpinventory.stock.application.service;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.branch;
 import static com.preber.erpinventory.warehouse.domain.fixture.WarehouseFixture.hq;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
@@ -31,6 +32,7 @@ import com.preber.erpinventory.warehouse.domain.repository.WarehouseRepository;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -46,7 +48,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 전사 재고 건수가 바뀌는 변경이 커밋되면 캐시한 건수를 지우는지 실제 Redis로 검증한다.
+ * 조건 없는 전사 재고 건수를 30초 동안 저장하고, 건수가 바뀌는 변경이 커밋되면 지우는지 실제 Redis로 검증한다.
  * 커밋 뒤 동작을 확인하므로 테스트 트랜잭션을 쓰지 않고, 만든 데이터는 테스트마다 직접 지운다.
  */
 @SpringBootTest
@@ -114,7 +116,8 @@ class StockCountCacheEvictionTest {
 
         stringRedisTemplate.delete(CACHE_KEY);
         counted = countCompanyWide();
-        assertThat(stringRedisTemplate.hasKey(CACHE_KEY)).isTrue();
+        // 캐시 저장은 응답을 기다리지 않는다.
+        await().until(() -> stringRedisTemplate.hasKey(CACHE_KEY));
     }
 
     @AfterEach
@@ -126,6 +129,17 @@ class StockCountCacheEvictionTest {
             jdbcTemplate.update("DELETE FROM warehouses WHERE id = ?", id);
         }
         stringRedisTemplate.delete(CACHE_KEY);
+    }
+
+    @Test
+    @DisplayName("센 건수를 30초 동안 저장하고, 저장된 동안에는 저장한 건수를 반환한다")
+    void storesCount() {
+        assertThat(stringRedisTemplate.opsForValue().get(CACHE_KEY)).isEqualTo(Long.toString(counted));
+        assertThat(stringRedisTemplate.getExpire(CACHE_KEY, TimeUnit.SECONDS)).isBetween(20L, 30L);
+
+        saveStock(hq);
+
+        assertThat(countCompanyWide()).isEqualTo(counted);
     }
 
     @Test

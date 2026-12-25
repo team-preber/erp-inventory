@@ -20,3 +20,12 @@ erp:
 eureka:
   client:
     enabled: false
+
+# 5xx를 일부러 내는 테스트가 쌓여 다른 테스트의 회로가 열리지 않게 한다. 서킷 브레이커 테스트는 값을 직접 덮어쓴다.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        # 개수 기준 창에서는 최소 호출 수가 창 크기로 깎이므로 둘 다 올린다.
+        sliding-window-size: 1000
+        minimum-number-of-calls: 1000

@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
  */
 @FeignClient(name = "erp-sales",
         url = "${erp.clients.sales.url}",
-        path = "/api/v1/sales-orders")
+        path = "/api/v1/sales-orders", fallbackFactory = SalesOrderOverviewClientFallbackFactory.class)
 public interface SalesOrderOverviewClient {
 
     // 본사 역할은 요청 지점 조건(branchWarehouseId)을 보내지 않으면 전사 기준이다.

@@ -6,6 +6,7 @@ import com.preber.erpinventory.stock.exception.StockException;
 import com.preber.erpinventory.stock.infra.client.user.UserClient;
 import com.preber.erpinventory.stock.infra.client.user.dto.response.UserResponse;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,9 @@ public class StockActorReader {
             response = userClient.getUser(userId);
         } catch (FeignException exception) {
             log.warn("처리자 조회에 실패했습니다. userId={}, status={}", userId, exception.status(), exception);
+            throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
+        } catch (CallNotPermittedException exception) {
+            log.warn("처리자 조회가 차단됐습니다. userId={}, reason={}", userId, exception.getMessage());
             throw new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE);
         }
         UserResponse actor = response == null ? null : response.getData();

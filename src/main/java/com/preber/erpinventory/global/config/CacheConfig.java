@@ -2,8 +2,8 @@ package com.preber.erpinventory.global.config;
 
 import com.preber.erpcommon.redis.cache.ErpCacheConfigurationFactory;
 import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
-import com.preber.erpinventory.stock.application.count.StockCountCache;
-import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
+import com.preber.erpinventory.stock.application.count.StockCounter;
+import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import java.time.Duration;
 import org.springframework.boot.cache.autoconfigure.RedisCacheManagerBuilderCustomizer;
 import org.springframework.cache.annotation.EnableCaching;
@@ -21,13 +21,13 @@ public class CacheConfig {
 
     @Bean
     RedisCacheManagerBuilderCustomizer stockOverviewCacheCustomizer(ErpCacheConfigurationFactory factory) {
-        return builder -> builder.withCacheConfiguration(StockOverviewCache.CACHE_NAME,
+        return builder -> builder.withCacheConfiguration(StockOverviewReader.CACHE_NAME,
                 factory.create(StockOverviewResponse.class, STOCK_OVERVIEW_TTL));
     }
 
     @Bean
     RedisCacheManagerBuilderCustomizer stockCountCacheCustomizer(ErpCacheConfigurationFactory factory) {
-        return builder -> builder.withCacheConfiguration(StockCountCache.CACHE_NAME,
+        return builder -> builder.withCacheConfiguration(StockCounter.CACHE_NAME,
                 factory.create(Long.class, STOCK_COUNT_TTL));
     }
 }

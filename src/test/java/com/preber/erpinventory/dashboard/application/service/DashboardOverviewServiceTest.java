@@ -1,5 +1,6 @@
 package com.preber.erpinventory.dashboard.application.service;
 
+import static com.preber.erpinventory.support.CircuitBreakerFixture.callNotPermitted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.BDDMockito.given;
@@ -124,6 +125,20 @@ class DashboardOverviewServiceTest {
         DashboardOverviewResponse result = service.getOverview(HQ);
 
         assertThat(result).isEqualTo(new DashboardOverviewResponse(40L, 17L, 18L, 0L, 2L, 4L, 1L, null, null, null));
+    }
+
+    @Test
+    @DisplayName("서킷 브레이커가 Procurement와 Sales를 차단하면 PO, SO 값만 null이고 나머지는 응답한다")
+    void nullsBlockedServices() {
+        givenItem(40);
+        givenStock();
+        given(purchaseOrderOverviewClient.getOverview()).willThrow(callNotPermitted());
+        given(salesOrderOverviewClient.getOverview()).willThrow(callNotPermitted());
+
+        DashboardOverviewResponse result = service.getOverview(HQ);
+
+        assertThat(result).isEqualTo(
+                new DashboardOverviewResponse(40L, 17L, 18L, 0L, null, null, null, null, null, null));
     }
 
     @Test
