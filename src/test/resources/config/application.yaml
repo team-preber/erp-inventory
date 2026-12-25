@@ -6,6 +6,10 @@ spring:
       resourceserver:
         jwt:
           public-key-location: classpath:erp-security-test/test-public.pem
+  # Kafka 컨테이너를 띄우는 테스트만 리스너를 켠다.
+  kafka:
+    listener:
+      auto-startup: false
 
 # 테스트에서는 Eureka 서버에 연결하지 않음
 eureka:

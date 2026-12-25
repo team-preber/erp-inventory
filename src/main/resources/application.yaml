@@ -9,6 +9,9 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  # 직렬화, 재시도, DLT 기본값은 erp-common-kafka가 정한다. 컨테이너는 SPRING_KAFKA_BOOTSTRAP_SERVERS로 덮어쓴다.
+  kafka:
+    bootstrap-servers: localhost:9092
   # 캐시별 TTL과 타입은 CacheConfig에 등록한다. 통계를 켜야 적중률(cache_gets_total)이 수집된다.
   cache:
     type: redis
