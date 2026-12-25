@@ -4,6 +4,7 @@ import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockResponse;
+import com.preber.erpinventory.stock.application.event.StockCreated;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -47,6 +49,7 @@ public class SalesOrderStockService {
     private final WarehouseRepository warehouseRepository;
     private final StockItemReader stockItemReader;
     private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 출고 창고의 가용 재고에서 모든 라인 수량을 한 번에 뺀다. 한 라인이라도 부족하면 아무것도 반영하지 않는다.
     // 재고 행이 없는 부품은 가용 재고 0으로 보고 부족으로 처리하므로 Item 서비스를 부르지 않는다.
@@ -93,6 +96,10 @@ public class SalesOrderStockService {
     private SalesOrderStockResponse receiveInTransaction(SalesOrderStockRequest request, Map<Long, ItemResponse> items) {
         Warehouse warehouse = findActiveWarehouse(request.warehouseId());
         Map<Long, Stock> stocks = findStocks(warehouse, request.lines());
+        if (stocks.size() < request.lines().size()) {
+            // 새 재고가 커밋되면 캐시한 전사 재고 건수를 지우게 한다.
+            eventPublisher.publishEvent(new StockCreated(warehouse.getId()));
+        }
 
         List<StockMovement> movements = new ArrayList<>();
         for (SalesOrderStockLineRequest line : request.lines()) {

@@ -4,6 +4,7 @@ import com.preber.erpinventory.global.jpa.ConstraintViolations;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptRequest;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
+import com.preber.erpinventory.stock.application.event.StockCreated;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +52,7 @@ public class PurchaseReceiptService {
     private final WarehouseRepository warehouseRepository;
     private final StockItemReader stockItemReader;
     private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PurchaseReceiptResponse applyPurchaseReceipt(PurchaseReceiptRequest request) {
         validateDistinctLines(request.lines());
@@ -176,6 +179,10 @@ public class PurchaseReceiptService {
         Map<Long, Stock> stocks = new HashMap<>();
         for (Stock stock : stockRepository.findAllForUpdate(warehouse.getId(), itemIds)) {
             stocks.put(stock.getItemId(), stock);
+        }
+        if (stocks.size() < itemIds.size()) {
+            // 새 재고가 커밋되면 캐시한 전사 재고 건수를 지우게 한다.
+            eventPublisher.publishEvent(new StockCreated(warehouse.getId()));
         }
         for (Long itemId : itemIds) {
             if (!stocks.containsKey(itemId)) {

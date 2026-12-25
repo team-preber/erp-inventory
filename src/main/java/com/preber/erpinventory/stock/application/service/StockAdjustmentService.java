@@ -5,6 +5,7 @@ import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
+import com.preber.erpinventory.stock.application.event.StockCreated;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -24,6 +25,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -47,6 +49,7 @@ public class StockAdjustmentService {
     private final WarehouseRepository warehouseRepository;
     private final StockItemReader stockItemReader;
     private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public StockSummaryResponse adjust(StockAdjustmentRequest request, String idempotencyKey, AuthenticatedUser user) {
@@ -135,6 +138,8 @@ public class StockAdjustmentService {
             if (version != null) {
                 throw new StockException(StockErrorCode.STOCK_VERSION_CONFLICT);
             }
+            // 새 재고가 커밋되면 캐시한 전사 재고 건수를 지우게 한다.
+            eventPublisher.publishEvent(new StockCreated(warehouse.getId()));
             return Stock.builder()
                     .warehouse(warehouse)
                     .itemId(item.id())

@@ -47,6 +47,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -75,13 +76,16 @@ class PurchaseReceiptServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private PurchaseReceiptService purchaseReceiptService;
     private Warehouse warehouse;
 
     @BeforeEach
     void setUp() {
         purchaseReceiptService = new PurchaseReceiptService(stockRepository, stockMovementRepository,
-                warehouseRepository, stockItemReader, new TransactionTemplate(transactionManager));
+                warehouseRepository, stockItemReader, new TransactionTemplate(transactionManager), eventPublisher);
         warehouse = hqWithId(1L, "WH-HQ-001", "서울 창고");
     }
 

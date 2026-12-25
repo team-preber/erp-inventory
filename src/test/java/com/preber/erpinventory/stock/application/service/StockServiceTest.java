@@ -33,6 +33,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.count.StockCountCache;
 import com.preber.erpinventory.stock.application.overview.StockOverviewCache;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -57,15 +58,18 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
@@ -76,6 +80,10 @@ class StockServiceTest {
     private static final AuthenticatedUser BRANCH_MANAGER = new AuthenticatedUser(2L, Role.BRANCH_MANAGER, 20L);
     // 2026-12-14 10:00 (서울)
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-14T01:00:00Z"), ZoneOffset.UTC);
+
+    private static final StockSearchCondition UNFILTERED = new StockSearchCondition(null, null, null, null);
+    private static final StockSummaryQueryDto ROW =
+            new StockSummaryQueryDto(101L, 10L, "OIL", "엔진오일", 20L, "강남지점", 10, 5, null);
 
     @Mock
     private StockRepository stockRepository;
@@ -94,7 +102,8 @@ class StockServiceTest {
     @BeforeEach
     void setUp() {
         stockService = new StockService(stockRepository, stockMovementRepository, stockItemReader, warehouseRepository,
-                new StockOverviewCache(new ConcurrentMapCacheManager(StockOverviewCache.CACHE_NAME)), CLOCK);
+                new StockOverviewCache(new ConcurrentMapCacheManager(StockOverviewCache.CACHE_NAME)),
+                new StockCountCache(new ConcurrentMapCacheManager(StockCountCache.CACHE_NAME)), CLOCK);
     }
 
     private static ItemResponse item(long id, String sku, String name, long safetyQuantity, boolean active) {
@@ -122,7 +131,7 @@ class StockServiceTest {
             SortSpec<StockSortField> sort = new SortSpec<>(StockSortField.ITEM_NAME, Sort.Direction.ASC);
             PageRequest page = PageRequest.of(1, 2);
             StockSummaryQueryDto row = new StockSummaryQueryDto(101L, 10L, "OIL", "엔진오일", 20L, "강남지점", 0, 50, null);
-            given(stockRepository.search(condition, sort, page)).willReturn(new PageImpl<>(List.of(row), page, 3));
+            given(stockRepository.search(condition, sort, page)).willReturn(List.of(row));
 
             PageResponse<StockSummaryResponse> response = stockService.getStocks(
                     new StockSearchRequest(" OIL ", List.of(20L), StockStatus.LOW, 1, 2, null), BRANCH_MANAGER);
@@ -131,6 +140,53 @@ class StockServiceTest {
             assertThat(response.getContent().getFirst().status()).isEqualTo(StockStatus.OUT_OF_STOCK);
             assertThat(response.getTotalElements()).isEqualTo(3);
             verifyNoInteractions(stockItemReader);
+        }
+
+        @Test
+        @DisplayName("조건 없는 전사 목록의 전체 건수는 정렬과 페이지가 달라도 한 번만 센다")
+        void cachesUnfilteredCompanyWideCount() {
+            given(stockRepository.search(any(), any(), any())).willReturn(List.of(ROW));
+            given(stockRepository.countMatching(UNFILTERED)).willReturn(50L);
+
+            assertThat(stockService.getStocks(search(null, null, 0, 1, null), ADMIN).getTotalElements()).isEqualTo(50);
+            assertThat(stockService.getStocks(search(" ", null, 3, 1, "itemSku,desc"), ADMIN).getTotalElements())
+                    .isEqualTo(50);
+
+            verify(stockRepository, times(1)).countMatching(UNFILTERED);
+        }
+
+        static Stream<Arguments> filteredRequests() {
+            return Stream.of(
+                    Arguments.of("검색어", search("oil", null, 0, 1, null), ADMIN),
+                    Arguments.of("상태", search(null, StockStatus.LOW, 0, 1, null), ADMIN),
+                    Arguments.of("창고", new StockSearchRequest(null, List.of(1L), null, 0, 1, null), ADMIN),
+                    Arguments.of("지점 역할", search(null, null, 0, 1, null), BRANCH_MANAGER));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("filteredRequests")
+        @DisplayName("필터가 있거나 지점 범위이면 전체 건수를 캐시하지 않고 매번 센다")
+        void countsFilteredEveryTime(String name, StockSearchRequest request, AuthenticatedUser user) {
+            given(stockRepository.search(any(), any(), any())).willReturn(List.of(ROW));
+            given(stockRepository.countMatching(any())).willReturn(5L, 6L);
+
+            assertThat(stockService.getStocks(request, user).getTotalElements()).isEqualTo(5);
+            assertThat(stockService.getStocks(request, user).getTotalElements()).isEqualTo(6);
+        }
+
+        @Test
+        @DisplayName("범위를 벗어난 페이지는 캐시한 건수 대신 다시 센 건수로 마지막 페이지를 알려 준다")
+        void recountsWhenPageIsOutOfRange() {
+            given(stockRepository.search(any(), any(), eq(PageRequest.of(0, 1)))).willReturn(List.of(ROW));
+            given(stockRepository.search(any(), any(), eq(PageRequest.of(49, 1)))).willReturn(List.of());
+            given(stockRepository.countMatching(UNFILTERED)).willReturn(50L, 40L);
+            stockService.getStocks(search(null, null, 0, 1, null), ADMIN);
+
+            PageResponse<StockSummaryResponse> response =
+                    stockService.getStocks(search(null, null, 49, 1, null), ADMIN);
+
+            assertThat(response.getContent()).isEmpty();
+            assertThat(response.getTotalPages()).isEqualTo(40);
         }
 
         @Test

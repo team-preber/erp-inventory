@@ -43,6 +43,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.support.PageableExecutionUtils;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -187,9 +188,10 @@ class StockRepositoryTest {
             saveMovement(first, StockMovementType.INBOUND, StockReferenceType.PURCHASE_ORDER,
                     Instant.parse("2026-12-04T00:00:00Z"));
             flushAndClear();
-            snapshot(10L, "엔진오일", 50, true);
-            snapshot(11L, "브레이크 패드", 40, true);
-            snapshot(12L, "에어필터", 100, false);
+            snapshot(10L, "ENG-OIL-01", "엔진오일", 50, true);
+            snapshot(11L, "BRK-PAD-01", "브레이크 패드", 40, true);
+            snapshot(12L, "FLT-AIR-01", "에어필터", 100, false);
+            snapshot(99L, "OLD-PART-99", "폐기 부품", 0, false);
         }
 
         static Stream<Arguments> sortCases() {
@@ -197,7 +199,7 @@ class StockRepositoryTest {
                     Arguments.of("itemSku,asc", List.of(2, 1, 4, 3, 5)),
                     Arguments.of("itemSku,desc", List.of(5, 3, 1, 4, 2)),
                     Arguments.of("itemName,asc", List.of(2, 3, 1, 4, 5)),
-                    Arguments.of("itemName,desc", List.of(1, 4, 3, 2, 5)),
+                    Arguments.of("itemName,desc", List.of(5, 1, 4, 3, 2)),
                     Arguments.of("warehouseName,asc", List.of(4, 5, 1, 2, 3)),
                     Arguments.of("warehouseName,desc", List.of(1, 2, 3, 4, 5)),
                     Arguments.of("currentQuantity,asc", List.of(1, 5, 2, 4, 3)),
@@ -220,7 +222,7 @@ class StockRepositoryTest {
             SortSpec<StockSortField> sort = SortParser.parse(sortKey, StockSortField.class, StockSortField.ITEM_NAME);
 
             for (int page = 0; page < 4; page++) {
-                Page<StockSummaryQueryDto> result = stockRepository.search(all, sort, PageRequest.of(page, 2));
+                Page<StockSummaryQueryDto> result = searchPage(all, sort, PageRequest.of(page, 2));
                 List<Long> expectedPage = expectedIds.stream().skip(page * 2L).limit(2L).toList();
                 assertThat(result.getTotalElements()).isEqualTo(5);
                 assertThat(result.getContent()).as("정렬 %s 페이지 %s", sortKey, page)
@@ -229,15 +231,15 @@ class StockRepositoryTest {
         }
 
         @Test
-        @DisplayName("부품명과 안전재고를 스냅샷에서 가져오며 스냅샷이 없는 재고 행도 포함한다")
-        void findsMissingAndInactiveItems() {
+        @DisplayName("부품명과 안전재고를 스냅샷에서 가져오며 비활성 부품의 재고도 포함한다")
+        void readsNameAndSafetyFromSnapshot() {
             Page<StockSummaryQueryDto> result = search(all, null, 10);
 
             assertThat(result.getContent()).extracting(StockSummaryQueryDto::id)
                     .containsExactly(ids.get(1), ids.get(2), ids.get(0), ids.get(3), ids.get(4));
-            StockSummaryQueryDto missing = result.getContent().getLast();
-            assertThat(missing.itemName()).isNull();
-            assertThat(missing.safetyQuantity()).isZero();
+            StockSummaryQueryDto inactive = result.getContent().getLast();
+            assertThat(inactive.itemName()).isEqualTo("폐기 부품");
+            assertThat(inactive.safetyQuantity()).isZero();
             StockSummaryQueryDto adjusted = result.getContent().get(3);
             assertThat(adjusted.itemName()).isEqualTo("엔진오일");
             assertThat(adjusted.safetyQuantity()).isEqualTo(50);
@@ -268,10 +270,10 @@ class StockRepositoryTest {
             Stock exactRatio = stockRepository.save(stock(branch, 53L, "EDGE-53", 25));
             Stock overstock = stockRepository.save(stock(branch, 54L, "EDGE-54", 26));
             flushAndClear();
-            snapshot(51L, "A", 0, true);
-            snapshot(52L, "B", 0, true);
-            snapshot(53L, "C", 10, true);
-            snapshot(54L, "D", 10, true);
+            snapshot(51L, "EDGE-51", "A", 0, true);
+            snapshot(52L, "EDGE-52", "B", 0, true);
+            snapshot(53L, "EDGE-53", "C", 10, true);
+            snapshot(54L, "EDGE-54", "D", 10, true);
 
             assertThat(search(new StockSearchCondition(branch.getId(), null, "EDGE", StockStatusFilter.NORMAL), null, 10))
                     .extracting(StockSummaryQueryDto::id).containsExactly(zeroSafety.getId(), exactRatio.getId());
@@ -291,8 +293,8 @@ class StockRepositoryTest {
             Stock percent = stockRepository.save(stock(branch, 41L, "A%_B", 1));
             stockRepository.save(stock(branch, 42L, "AXYB", 1));
             flushAndClear();
-            snapshot(41L, "100%필터", 1, true);
-            snapshot(42L, "100X필터", 1, true);
+            snapshot(41L, "A%_B", "100%필터", 1, true);
+            snapshot(42L, "AXYB", "100X필터", 1, true);
 
             assertThat(search(new StockSearchCondition(branch.getId(), null, "%_", null), null, 10))
                     .extracting(StockSummaryQueryDto::id).containsExactly(percent.getId());
@@ -300,8 +302,30 @@ class StockRepositoryTest {
                     .extracting(StockSummaryQueryDto::id).containsExactly(percent.getId());
         }
 
+        @Test
+        @DisplayName("검색어는 재고가 아니라 스냅샷의 부품 코드와 부품명에서 찾는다")
+        void searchesSnapshotSku() {
+            snapshot(10L, "SNAPSHOT-ONLY", "엔진오일", 50, true);
+            StockSearchCondition condition =
+                    new StockSearchCondition(null, all.warehouseIds(), "snapshot-only", null);
+
+            assertThat(search(condition, null, 1)).extracting(StockSummaryQueryDto::id).containsExactly(ids.get(0));
+            assertThat(stockRepository.countMatching(condition)).isEqualTo(2);
+        }
+
+        private void snapshot(long itemId, String sku, String name, long safety, boolean active) {
+            itemSnapshotRepository.upsertUnlessOlder(itemId, sku, name, null, safety, active, 1,
+                    Instant.parse("2026-12-03T00:00:00Z"));
+        }
+
+        private Page<StockSummaryQueryDto> searchPage(StockSearchCondition condition, SortSpec<StockSortField> sort,
+                                                      PageRequest page) {
+            return PageableExecutionUtils.getPage(stockRepository.search(condition, sort, page), page,
+                    () -> stockRepository.countMatching(condition));
+        }
+
         private Page<StockSummaryQueryDto> search(StockSearchCondition condition, String sortKey, int size) {
-            return stockRepository.search(condition, SortParser.parse(sortKey, StockSortField.class, StockSortField.ITEM_NAME),
+            return searchPage(condition, SortParser.parse(sortKey, StockSortField.class, StockSortField.ITEM_NAME),
                     PageRequest.of(0, size));
         }
     }
