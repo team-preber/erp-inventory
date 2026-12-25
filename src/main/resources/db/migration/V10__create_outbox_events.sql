@@ -1,4 +1,4 @@
--- 커밋 뒤 Kafka로 발행할 메시지. erp-common-outbox의 erp-schema/outbox.sql과 같게 유지한다.
+-- erp-common-outbox의 erp-schema/outbox.sql을 복사한 것. 재고 반영 결과를 Kafka로 보내기 전에 저장한다.
 CREATE TABLE outbox_events (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     event_id UUID NOT NULL UNIQUE,

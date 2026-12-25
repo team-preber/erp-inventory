@@ -4,7 +4,6 @@ import com.preber.erpcommon.kafka.event.EventEnvelope;
 import com.preber.erpinventory.stock.application.service.SalesOrderStockCommandService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -15,7 +14,6 @@ import tools.jackson.databind.JsonNode;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "erp.inventory.stock-saga.enabled", havingValue = "true")
 public class SalesOrderStockCommandListener {
 
     private final SalesOrderStockCommandService salesOrderStockCommandService;

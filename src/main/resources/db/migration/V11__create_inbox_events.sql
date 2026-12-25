@@ -1,4 +1,4 @@
--- 처리한 Kafka 메시지 기록. erp-common-inbox의 erp-schema/inbox.sql과 같게 유지한다.
+-- erp-common-inbox의 erp-schema/inbox.sql을 복사한 것. 처리한 Kafka 메시지를 기록해 중복 처리를 막는다.
 CREATE TABLE inbox_events (
     consumer_name VARCHAR(100) NOT NULL,
     event_id UUID NOT NULL,

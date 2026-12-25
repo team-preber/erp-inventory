@@ -267,6 +267,18 @@ class PurchaseReceiptServiceTest {
         }
 
         @Test
+        @DisplayName("처리자나 메모가 달라도 창고, 부품, 수량이 같으면 이미 반영된 입고로 본다")
+        void replaysWhenOnlyActorOrMemoDiffers() {
+            given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(receivedLedger());
+
+            PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(new PurchaseReceiptRequest(
+                    ORDER_ID, ORDER_NUMBER, 1L, 99L, "다른 메모", twoLines().lines()));
+
+            assertThat(response.received()).isTrue();
+            verify(stockMovementRepository, never()).saveAllAndFlush(anyList());
+        }
+
+        @Test
         @DisplayName("같은 라인의 수량이 다르면 PURCHASE_RECEIPT_MISMATCH다")
         void rejectsDifferentQuantityForReceivedOrder() {
             given(stockMovementRepository.findPurchaseReceiptMovements(ORDER_ID)).willReturn(List.of(

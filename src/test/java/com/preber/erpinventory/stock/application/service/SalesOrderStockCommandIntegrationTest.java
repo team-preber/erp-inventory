@@ -56,7 +56,8 @@ import tools.jackson.databind.JsonNode;
  * Sales는 명령을 직접 보내고 답장 토픽을 읽어 모아 두는 FakeSales가 대신한다.
  */
 @SpringBootTest(properties = {
-        "erp.inventory.stock-saga.enabled=true",
+        "spring.kafka.listener.auto-startup=true",
+        "erp.outbox.relay.enabled=true",
         "erp.outbox.poll-interval=100ms",
         "erp.kafka.retry.interval-ms=100"
 })
