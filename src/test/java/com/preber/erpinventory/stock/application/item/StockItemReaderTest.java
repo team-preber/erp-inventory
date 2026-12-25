@@ -1,5 +1,6 @@
 package com.preber.erpinventory.stock.application.item;
 
+import static com.preber.erpinventory.support.CircuitBreakerFixture.callNotPermitted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.entry;
@@ -110,6 +111,16 @@ class StockItemReaderTest {
         }
 
         @Test
+        @DisplayName("서킷 브레이커가 차단해도 ITEM_SERVICE_UNAVAILABLE이다")
+        void mapsOpenCircuit() {
+            given(itemClient.getItems(any())).willThrow(callNotPermitted());
+
+            Throwable thrown = catchThrowable(() -> stockItemReader.readItems(List.of(1L)));
+
+            assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
+        }
+
+        @Test
         @DisplayName("Item 호출이 실패하면 ITEM_SERVICE_UNAVAILABLE이다")
         void mapsFeignFailure() {
             given(itemClient.getItems(any())).willThrow(serverError());
@@ -145,6 +156,16 @@ class StockItemReaderTest {
             Map<Long, CategoryResponse> result = stockItemReader.readCategoriesWithChildren(List.of(1L, 12L));
 
             assertThat(result).containsExactly(entry(12L, new CategoryResponse(12L, 1L)));
+        }
+
+        @Test
+        @DisplayName("서킷 브레이커가 차단해도 ITEM_SERVICE_UNAVAILABLE이다")
+        void mapsOpenCircuit() {
+            given(itemCategoryClient.getCategories(List.of(1L), true)).willThrow(callNotPermitted());
+
+            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
+
+            assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
 
         @Test

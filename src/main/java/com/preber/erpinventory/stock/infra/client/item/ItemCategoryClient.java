@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 // 부품 클라이언트와 같은 서비스를 부르므로 contextId로 빈 이름을 나눈다.
 @FeignClient(name = "erp-item", contextId = "itemCategoryClient", url = "${erp.clients.item.url}",
-        path = "/internal/v1/categories")
+        path = "/internal/v1/categories", fallbackFactory = ItemCategoryClientFallbackFactory.class)
 public interface ItemCategoryClient {
 
     // categoryIds=1&categoryIds=2처럼 반복 쿼리로 보낸다. 찾은 분류만 오고 없는 ID는 빠진다.
