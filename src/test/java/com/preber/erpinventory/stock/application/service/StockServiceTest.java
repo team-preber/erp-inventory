@@ -32,7 +32,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
-import com.preber.erpinventory.stock.application.detail.ItemStockFinder;
+import com.preber.erpinventory.stock.application.finder.ItemStockFinder;
 import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.count.StockCounter;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;

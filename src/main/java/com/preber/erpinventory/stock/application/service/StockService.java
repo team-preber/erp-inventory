@@ -14,8 +14,8 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.count.StockCounter;
-import com.preber.erpinventory.stock.application.detail.ItemStockFinder;
-import com.preber.erpinventory.stock.application.detail.ItemStockFinder.ItemStock;
+import com.preber.erpinventory.stock.application.finder.ItemStockFinder;
+import com.preber.erpinventory.stock.application.finder.ItemStockFinder.ItemStock;
 import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
