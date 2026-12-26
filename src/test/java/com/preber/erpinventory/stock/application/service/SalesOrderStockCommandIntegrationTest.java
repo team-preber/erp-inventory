@@ -17,7 +17,7 @@ import com.preber.erpcommon.testsupport.container.EnableKafkaTestContainer;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.infra.messaging.salesorder.SalesOrderStockMessages;
@@ -116,7 +116,7 @@ class SalesOrderStockCommandIntegrationTest {
     private SalesOrderStockService salesOrderStockService;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Autowired
     private StockRepository stockRepository;
@@ -188,7 +188,7 @@ class SalesOrderStockCommandIntegrationTest {
         assertThat(currentQuantity(branchWarehouse, secondItemId)).isEqualTo(10);
         assertThat(jdbcTemplate.queryForObject("SELECT item_sku FROM stocks WHERE warehouse_id = ? AND item_id = ?",
                 String.class, branchWarehouse.getId(), firstItemId)).isEqualTo("SKU-" + firstItemId);
-        verifyNoInteractions(stockItemReader);
+        verifyNoInteractions(itemReader);
     }
 
     @Test

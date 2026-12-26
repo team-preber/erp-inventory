@@ -18,7 +18,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -85,7 +85,7 @@ class PurchaseReceiptConcurrencyTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private Warehouse warehouse;
     private long existingItemId;
@@ -100,7 +100,7 @@ class PurchaseReceiptConcurrencyTest {
         purchaseOrderId = IDS.incrementAndGet();
         stockRepository.save(StockFixture.stock(warehouse, existingItemId, "SKU-" + existingItemId, 12));
 
-        given(stockItemReader.readItems(anyCollection())).willAnswer(invocation -> {
+        given(itemReader.readItems(anyCollection())).willAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, ItemResponse> items = new HashMap<>();
             for (Long id : ids) {
@@ -108,7 +108,7 @@ class PurchaseReceiptConcurrencyTest {
             }
             return items;
         });
-        given(stockItemReader.readItem(anyLong())).willAnswer(invocation -> item(invocation.getArgument(0)));
+        given(itemReader.readItem(anyLong())).willAnswer(invocation -> item(invocation.getArgument(0)));
     }
 
     @AfterEach

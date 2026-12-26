@@ -19,7 +19,7 @@ import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundLineResponse;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockInputMethod;
@@ -80,7 +80,7 @@ class FieldOutboundServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private final List<Long> warehouseIds = new ArrayList<>();
     private final Map<Long, ItemResponse> items = new HashMap<>();
@@ -104,7 +104,7 @@ class FieldOutboundServiceTest {
         saveStock(firstItemId, 12);
         saveStock(secondItemId, 5);
 
-        given(stockItemReader.readItems(anyCollection())).willAnswer(invocation -> {
+        given(itemReader.readItems(anyCollection())).willAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, ItemResponse> found = new HashMap<>();
             for (Long id : ids) {
@@ -398,7 +398,7 @@ class FieldOutboundServiceTest {
             assertErrorCode(catchThrowable(() -> fieldOutboundService.register(
                             request(line(firstItemId, 1), line(firstItemId, 2)), "fo-001", manager)),
                     StockErrorCode.FIELD_OUTBOUND_ITEM_DUPLICATED);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
@@ -423,7 +423,7 @@ class FieldOutboundServiceTest {
             assertErrorCode(catchThrowable(() -> fieldOutboundService.register(
                     request(line(secondItemId, 1)), "fo-001", manager)), StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
 
-            given(stockItemReader.readItems(anyCollection()))
+            given(itemReader.readItems(anyCollection()))
                     .willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
             assertErrorCode(catchThrowable(() -> fieldOutboundService.register(
                     request(line(firstItemId, 1)), "fo-002", manager)), StockErrorCode.ITEM_SERVICE_UNAVAILABLE);

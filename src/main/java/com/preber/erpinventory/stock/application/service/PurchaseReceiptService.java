@@ -5,7 +5,7 @@ import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptRequest;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
 import com.preber.erpinventory.stock.application.event.StockCreated;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -51,7 +51,7 @@ public class PurchaseReceiptService {
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
     private final WarehouseRepository warehouseRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -118,7 +118,7 @@ public class PurchaseReceiptService {
     // 비활성 부품은 허용한다. 이미 확정된 주문의 입고이기 때문이다.
     private Map<Long, String> readItemSkus(List<PurchaseReceiptLineRequest> lines) {
         List<Long> itemIds = lines.stream().map(PurchaseReceiptLineRequest::itemId).toList();
-        Map<Long, ItemResponse> items = stockItemReader.readItems(itemIds);
+        Map<Long, ItemResponse> items = itemReader.readItems(itemIds);
         if (!items.keySet().containsAll(itemIds)) {
             throw new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND);
         }

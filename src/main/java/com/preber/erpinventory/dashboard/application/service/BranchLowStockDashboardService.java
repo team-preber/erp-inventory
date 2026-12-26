@@ -8,7 +8,7 @@ import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.repository.ItemOutboundQuantityQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
@@ -40,7 +40,7 @@ public class BranchLowStockDashboardService {
 
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final Clock clock;
 
     public BranchLowStockDashboardResponse getLowStocks(AuthenticatedUser user) {
@@ -49,7 +49,7 @@ public class BranchLowStockDashboardService {
 
         // 비활성 창고면 재고 행이 없어 빈 결과다. 재고 행이 없는 부품은 세지 않는다.
         List<StockQueryDto> rows = stockRepository.findActiveWarehouseRows(warehouseId, null);
-        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList());
+        Map<Long, ItemResponse> items = itemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList());
 
         // 안전재고가 있는 무재고는 부족에 들고, 안전재고 0인 행은 현재고와 관계없이 부족이 아니다.
         // Item에서 찾지 못한 부품은 재고 목록과 같이 안전재고 0으로 보므로 들어오지 않는다.

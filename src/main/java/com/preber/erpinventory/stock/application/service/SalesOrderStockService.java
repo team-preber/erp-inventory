@@ -4,7 +4,7 @@ import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockResponse;
 import com.preber.erpinventory.stock.application.event.StockCreated;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -48,7 +48,7 @@ public class SalesOrderStockService {
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
     private final WarehouseRepository warehouseRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -147,10 +147,10 @@ public class SalesOrderStockService {
         return itemSkus;
     }
 
-    // 없는 부품은 404다. Item 응답을 받지 못하면 StockItemReader가 503으로 막는다.
+    // 없는 부품은 404다. Item 응답을 받지 못하면 ItemReader가 503으로 막는다.
     private Map<Long, String> readItemSkus(List<SalesOrderStockLineRequest> lines) {
         List<Long> itemIds = lines.stream().map(SalesOrderStockLineRequest::itemId).toList();
-        Map<Long, ItemResponse> items = stockItemReader.readItems(itemIds);
+        Map<Long, ItemResponse> items = itemReader.readItems(itemIds);
         if (!items.keySet().containsAll(itemIds)) {
             throw new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND);
         }

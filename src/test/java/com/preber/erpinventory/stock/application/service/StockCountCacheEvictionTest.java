@@ -19,7 +19,7 @@ import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
 import com.preber.erpinventory.stock.api.dto.request.StockSearchRequest;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
@@ -93,7 +93,7 @@ class StockCountCacheEvictionTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private Warehouse hq;
     private Warehouse branch;
@@ -108,8 +108,8 @@ class StockCountCacheEvictionTest {
         existing = saveStock(hq);
         saveStock(branch);
         newItemId = IDS.incrementAndGet();
-        given(stockItemReader.readItem(anyLong())).willAnswer(invocation -> item(invocation.getArgument(0)));
-        given(stockItemReader.readItems(anyCollection())).willAnswer(invocation -> {
+        given(itemReader.readItem(anyLong())).willAnswer(invocation -> item(invocation.getArgument(0)));
+        given(itemReader.readItems(anyCollection())).willAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             return ids.stream().collect(Collectors.toMap(Function.identity(), StockCountCacheEvictionTest::item));
         });

@@ -8,7 +8,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockItemOptionSearchReques
 import com.preber.erpinventory.stock.api.dto.response.StockItemOptionPageResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockItemOptionResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionCondition;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionCountQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionQueryDto;
@@ -43,7 +43,7 @@ public class StockItemOptionService {
 
     private final WarehouseRepository warehouseRepository;
     private final StockRepository stockRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
 
     public StockItemOptionPageResponse search(StockItemOptionSearchRequest request, AuthenticatedUser user) {
         // 지점 사용자가 소속 외 창고를 지정하면 창고 존재 여부를 확인하기 전에 403으로 거부한다.
@@ -79,7 +79,7 @@ public class StockItemOptionService {
             return List.of();
         }
 
-        Map<Long, ItemResponse> items = stockItemReader.readItems(rows.stream().map(StockItemOptionQueryDto::itemId).toList());
+        Map<Long, ItemResponse> items = itemReader.readItems(rows.stream().map(StockItemOptionQueryDto::itemId).toList());
         // 스냅샷에는 있는데 Item에 없는 부품은 표시할 값이 없어 빼고, 원본과 어긋났으므로 로그를 남긴다.
         return rows.stream()
                 .filter(row -> {
@@ -101,7 +101,7 @@ public class StockItemOptionService {
             return null;
         }
 
-        Map<Long, CategoryResponse> categories = stockItemReader.readCategoriesWithChildren(
+        Map<Long, CategoryResponse> categories = itemReader.readCategoriesWithChildren(
                 Stream.of(rootCategoryId, categoryId).filter(Objects::nonNull).distinct().toList());
 
         if (rootCategoryId != null) {
