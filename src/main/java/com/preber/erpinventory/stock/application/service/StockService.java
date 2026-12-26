@@ -92,6 +92,8 @@ public class StockService {
         return stockOverviewReader.read(StockAccessScope.of(user));
     }
 
+    // Item 응답을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 열지 않는다. 응답에 쓰는 창고는 재고, 이력과 함께 읽는다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemStockResponse getItemStock(Long itemId, AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
 

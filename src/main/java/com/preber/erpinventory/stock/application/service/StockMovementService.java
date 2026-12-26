@@ -46,7 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class StockMovementService {
 
     private static final int DEFAULT_PERIOD_DAYS = 30;
@@ -58,6 +57,7 @@ public class StockMovementService {
     private final Clock clock;
 
     // 재고 이력 목록 조회 (IV-06)
+    @Transactional(readOnly = true)
     public PageResponse<StockMovementSummaryResponse> getMovements(StockMovementSearchRequest request,
                                                                    AuthenticatedUser user) {
         validatePeriod(request.startDate(), request.endDate());
@@ -94,6 +94,8 @@ public class StockMovementService {
     }
 
     // 범위 밖 이력은 존재 여부를 드러내지 않도록 이력 없음(404)으로 응답한다.
+    // Item과 User 응답을 기다리는 동안 DB 연결을 잡지 않도록 @Transactional을 붙이지 않는다. 응답에 쓰는 재고와 창고는 이력과 함께 읽는다.
+    // NOT_SUPPORTED를 붙이면 트랜잭션이 없어도 조회에 쓴 연결이 메서드가 끝날 때까지 남는다.
     public StockMovementResponse getMovement(Long movementId, AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
         StockMovement movement = stockMovementRepository.findWithStockById(movementId)
