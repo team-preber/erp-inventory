@@ -32,7 +32,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockOverviewResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
-import com.preber.erpinventory.stock.application.detail.ItemStockReader;
+import com.preber.erpinventory.stock.application.detail.ItemStockFinder;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.application.count.StockCounter;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
@@ -118,7 +118,7 @@ class StockServiceTest {
         cachingContext.refresh();
         stockService = new StockService(stockRepository, stockItemReader, warehouseRepository,
                 cachingContext.getBean(StockOverviewReader.class),
-                new ItemStockReader(stockRepository, stockMovementRepository), cachingContext.getBean(StockCounter.class));
+                new ItemStockFinder(stockRepository, stockMovementRepository), cachingContext.getBean(StockCounter.class));
     }
 
     @AfterEach

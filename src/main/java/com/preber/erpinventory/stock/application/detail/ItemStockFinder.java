@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 @RequiredArgsConstructor
-public class ItemStockReader {
+public class ItemStockFinder {
 
     private static final int RECENT_MOVEMENT_LIMIT = 5;
 
@@ -25,7 +25,7 @@ public class ItemStockReader {
     private final StockMovementRepository stockMovementRepository;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ItemStock read(Long itemId, StockAccessScope scope) {
+    public ItemStock find(Long itemId, StockAccessScope scope) {
         List<Stock> stocks = stockRepository.findActiveWarehouseStocksOfItem(itemId, scope.warehouseId());
         List<StockMovement> recentMovements =
                 stockMovementRepository.findRecentOfItem(itemId, scope.warehouseId(), RECENT_MOVEMENT_LIMIT);
