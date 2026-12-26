@@ -1,4 +1,4 @@
-package com.preber.erpinventory.stock.application.finder;
+package com.preber.erpinventory.stock.application.service;
 
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.domain.model.Stock;
