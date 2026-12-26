@@ -16,7 +16,7 @@ import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.StockItemOptionSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockItemOptionPageResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockItemOptionResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionCondition;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionCountQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockItemOptionQueryDto;
@@ -53,7 +53,7 @@ class StockItemOptionServiceTest {
 
     @Mock private WarehouseRepository warehouseRepository;
     @Mock private StockRepository stockRepository;
-    @Mock private StockItemReader stockItemReader;
+    @Mock private ItemReader itemReader;
     private final Warehouse warehouse = branchWithId(WAREHOUSE_ID, "BR-01", "강남지점", hqWithId(1L, "HQ-01", "서울 창고"));
     @InjectMocks private StockItemOptionService service;
 
@@ -65,7 +65,7 @@ class StockItemOptionServiceTest {
         given(stockRepository.countItemOptions(condition)).willReturn(new StockItemOptionCountQueryDto(3, 1));
         given(stockRepository.searchItemOptions(condition, false, PageRequest.of(0, 2)))
                 .willReturn(List.of(row(2L, true, 3, 10), row(1L, false, 0, 10)));
-        given(stockItemReader.readItems(List.of(2L, 1L))).willReturn(Map.of(2L, item(2L), 1L, item(1L)));
+        given(itemReader.readItems(List.of(2L, 1L))).willReturn(Map.of(2L, item(2L), 1L, item(1L)));
 
         StockItemOptionPageResponse result = service.search(new StockItemOptionSearchRequest(
                 WAREHOUSE_ID, " 필터 ", null, null, null, "stockRatio,desc", 0, 2), BRANCH);
@@ -77,7 +77,7 @@ class StockItemOptionServiceTest {
         assertThat(result.page().isHasNext()).isTrue();
         assertThat(result.matchedCount()).isEqualTo(3);
         assertThat(result.shortageCount()).isEqualTo(1);
-        verify(stockItemReader, never()).readCategoriesWithChildren(any());
+        verify(itemReader, never()).readCategoriesWithChildren(any());
     }
 
     @Test
@@ -88,7 +88,7 @@ class StockItemOptionServiceTest {
         given(stockRepository.countItemOptions(condition)).willReturn(new StockItemOptionCountQueryDto(5, 1));
         given(stockRepository.searchItemOptions(condition, true, PageRequest.of(0, 10)))
                 .willReturn(List.of(row(4L, true, 1, 10)));
-        given(stockItemReader.readItems(List.of(4L))).willReturn(Map.of(4L, item(4L)));
+        given(itemReader.readItems(List.of(4L))).willReturn(Map.of(4L, item(4L)));
 
         StockItemOptionPageResponse result = service.search(new StockItemOptionSearchRequest(
                 WAREHOUSE_ID, null, null, null, true, null, null, null), BRANCH);
@@ -112,7 +112,7 @@ class StockItemOptionServiceTest {
         assertThat(result.page().getTotalElements()).isZero();
         assertThat(result.matchedCount()).isZero();
         verify(stockRepository, never()).searchItemOptions(any(), anyBoolean(), any());
-        verifyNoInteractions(stockItemReader);
+        verifyNoInteractions(itemReader);
     }
 
     @Nested
@@ -127,14 +127,14 @@ class StockItemOptionServiceTest {
 
             service.search(request(null), BRANCH);
 
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
         @DisplayName("대분류만 오면 대분류와 그 아래 분류 ID로 거른다")
         void filtersByRootCategoryAndChildren() {
             givenActiveWarehouse();
-            given(stockItemReader.readCategoriesWithChildren(List.of(1L))).willReturn(Map.of(
+            given(itemReader.readCategoriesWithChildren(List.of(1L))).willReturn(Map.of(
                     1L, category(1L, null), 13L, category(13L, 1L), 12L, category(12L, 1L)));
             given(stockRepository.countItemOptions(any())).willReturn(new StockItemOptionCountQueryDto(0, 0));
 
@@ -148,7 +148,7 @@ class StockItemOptionServiceTest {
         @DisplayName("대분류와 그 아래 분류가 함께 오면 그 분류로만 거르고, 함께 받은 대분류의 다른 하위 분류는 넣지 않는다")
         void filtersByCategoryUnderRoot() {
             givenActiveWarehouse();
-            given(stockItemReader.readCategoriesWithChildren(List.of(1L, 12L))).willReturn(Map.of(
+            given(itemReader.readCategoriesWithChildren(List.of(1L, 12L))).willReturn(Map.of(
                     1L, category(1L, null), 12L, category(12L, 1L), 13L, category(13L, 1L)));
             given(stockRepository.countItemOptions(any())).willReturn(new StockItemOptionCountQueryDto(0, 0));
 
@@ -161,7 +161,7 @@ class StockItemOptionServiceTest {
         @DisplayName("분류만 오고 그 분류가 대분류면 Item 검색처럼 그 아래 분류도 함께 거른다")
         void filtersByTopLevelCategoryAlone() {
             givenActiveWarehouse();
-            given(stockItemReader.readCategoriesWithChildren(List.of(1L)))
+            given(itemReader.readCategoriesWithChildren(List.of(1L)))
                     .willReturn(Map.of(1L, category(1L, null), 12L, category(12L, 1L)));
             given(stockRepository.countItemOptions(any())).willReturn(new StockItemOptionCountQueryDto(0, 0));
 
@@ -185,7 +185,7 @@ class StockItemOptionServiceTest {
         void rejectsInvalidCategories(Long rootCategoryId, Long categoryId, Map<Long, CategoryResponse> found,
                                       StockErrorCode expected) {
             givenActiveWarehouse();
-            given(stockItemReader.readCategoriesWithChildren(any())).willReturn(found);
+            given(itemReader.readCategoriesWithChildren(any())).willReturn(found);
 
             assertThatThrownBy(() -> service.search(categoryRequest(rootCategoryId, categoryId), BRANCH))
                     .isInstanceOfSatisfying(StockException.class,
@@ -207,7 +207,7 @@ class StockItemOptionServiceTest {
         assertThatThrownBy(() -> service.search(request, BRANCH))
                 .isInstanceOfSatisfying(WarehouseException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(WarehouseErrorCode.WAREHOUSE_ACCESS_DENIED));
-        verifyNoInteractions(warehouseRepository, stockRepository, stockItemReader);
+        verifyNoInteractions(warehouseRepository, stockRepository, itemReader);
     }
 
     @Test
@@ -218,7 +218,7 @@ class StockItemOptionServiceTest {
         assertThatThrownBy(() -> service.search(request(null), BRANCH))
                 .isInstanceOfSatisfying(WarehouseException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
-        verifyNoInteractions(stockItemReader, stockRepository);
+        verifyNoInteractions(itemReader, stockRepository);
     }
 
     @Test
@@ -230,7 +230,7 @@ class StockItemOptionServiceTest {
         assertThatThrownBy(() -> service.search(request(null), BRANCH))
                 .isInstanceOfSatisfying(WarehouseException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(WarehouseErrorCode.WAREHOUSE_NOT_FOUND));
-        verifyNoInteractions(stockItemReader, stockRepository);
+        verifyNoInteractions(itemReader, stockRepository);
     }
 
     private static StockItemOptionSearchRequest request(String sort) {

@@ -36,7 +36,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class StockItemReaderTest {
+class ItemReaderTest {
 
     @Mock
     private ItemClient itemClient;
@@ -44,11 +44,11 @@ class StockItemReaderTest {
     @Mock
     private ItemCategoryClient itemCategoryClient;
 
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @BeforeEach
     void setUp() {
-        stockItemReader = new StockItemReader(itemClient, itemCategoryClient);
+        itemReader = new ItemReader(itemClient, itemCategoryClient);
     }
 
     private static ItemResponse item(long id) {
@@ -56,7 +56,7 @@ class StockItemReaderTest {
     }
 
     private static ErpResponse<List<ItemResponse>> found(List<Long> ids) {
-        return ErpResponse.ok(ids.stream().map(StockItemReaderTest::item).toList());
+        return ErpResponse.ok(ids.stream().map(ItemReaderTest::item).toList());
     }
 
     private static FeignException serverError() {
@@ -82,7 +82,7 @@ class StockItemReaderTest {
             given(itemClient.getItems(any())).willAnswer(invocation ->
                     found(invocation.<ItemBatchRequest>getArgument(0).itemIds()));
 
-            Map<Long, ItemResponse> items = stockItemReader.readItems(
+            Map<Long, ItemResponse> items = itemReader.readItems(
                     Stream.concat(ids.stream(), ids.stream()).toList());
 
             ArgumentCaptor<ItemBatchRequest> requests = ArgumentCaptor.forClass(ItemBatchRequest.class);
@@ -94,7 +94,7 @@ class StockItemReaderTest {
         @Test
         @DisplayName("ID가 없으면 Item을 호출하지 않는다")
         void skipsEmptyIds() {
-            assertThat(stockItemReader.readItems(List.of())).isEmpty();
+            assertThat(itemReader.readItems(List.of())).isEmpty();
             verify(itemClient, never()).getItems(any());
         }
 
@@ -104,7 +104,7 @@ class StockItemReaderTest {
             given(itemClient.getItems(new ItemBatchRequest(List.of(9L))))
                     .willReturn(ErpResponse.ok(List.of()));
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readItem(9L));
+            Throwable thrown = catchThrowable(() -> itemReader.readItem(9L));
 
             assertThat(thrown).isInstanceOfSatisfying(StockException.class,
                     exception -> assertThat(exception.getErrorCode()).isEqualTo(StockErrorCode.STOCK_ITEM_NOT_FOUND));
@@ -115,7 +115,7 @@ class StockItemReaderTest {
         void mapsOpenCircuit() {
             given(itemClient.getItems(any())).willThrow(callNotPermitted());
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readItems(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readItems(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
@@ -125,7 +125,7 @@ class StockItemReaderTest {
         void mapsFeignFailure() {
             given(itemClient.getItems(any())).willThrow(serverError());
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readItems(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readItems(List.of(1L)));
 
             assertThat(thrown).isInstanceOfSatisfying(StockException.class, exception ->
                     assertThat(exception.getErrorCode()).isEqualTo(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
@@ -136,7 +136,7 @@ class StockItemReaderTest {
         void rejectsEmptyBody() {
             given(itemClient.getItems(any())).willReturn(ErpResponse.ok(null));
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readItems(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readItems(List.of(1L)));
 
             assertThat(thrown).isInstanceOfSatisfying(StockException.class, exception ->
                     assertThat(exception.getErrorCode()).isEqualTo(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
@@ -153,7 +153,7 @@ class StockItemReaderTest {
             given(itemCategoryClient.getCategories(List.of(1L, 12L), true))
                     .willReturn(ErpResponse.ok(List.of(new CategoryResponse(12L, 1L))));
 
-            Map<Long, CategoryResponse> result = stockItemReader.readCategoriesWithChildren(List.of(1L, 12L));
+            Map<Long, CategoryResponse> result = itemReader.readCategoriesWithChildren(List.of(1L, 12L));
 
             assertThat(result).containsExactly(entry(12L, new CategoryResponse(12L, 1L)));
         }
@@ -163,7 +163,7 @@ class StockItemReaderTest {
         void mapsOpenCircuit() {
             given(itemCategoryClient.getCategories(List.of(1L), true)).willThrow(callNotPermitted());
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readCategoriesWithChildren(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
@@ -173,7 +173,7 @@ class StockItemReaderTest {
         void mapsFailureToUnavailable() {
             given(itemCategoryClient.getCategories(List.of(1L), true)).willThrow(serverError());
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readCategoriesWithChildren(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }
@@ -183,7 +183,7 @@ class StockItemReaderTest {
         void rejectsResponseWithoutData() {
             given(itemCategoryClient.getCategories(List.of(1L), true)).willReturn(ErpResponse.ok(null));
 
-            Throwable thrown = catchThrowable(() -> stockItemReader.readCategoriesWithChildren(List.of(1L)));
+            Throwable thrown = catchThrowable(() -> itemReader.readCategoriesWithChildren(List.of(1L)));
 
             assertErrorCode(thrown, StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
         }

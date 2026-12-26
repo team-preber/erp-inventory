@@ -21,7 +21,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentType;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockAdjustmentReason;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -84,7 +84,7 @@ class StockAdjustmentServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private final List<Long> warehouseIds = new ArrayList<>();
     private Warehouse warehouse;
@@ -115,7 +115,7 @@ class StockAdjustmentServiceTest {
     }
 
     private void givenItem(boolean active) {
-        given(stockItemReader.readItem(anyLong())).willAnswer(invocation -> {
+        given(itemReader.readItem(anyLong())).willAnswer(invocation -> {
             long id = invocation.getArgument(0);
             return new ItemResponse(id, "SKU-" + id, "엔진오일", List.of("엔진"), null, "EA", 50, null, active);
         });
@@ -246,7 +246,7 @@ class StockAdjustmentServiceTest {
             Throwable thrown = catchThrowable(() -> adjust(increase(0, null)));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_ADJUSTMENT_QUANTITY_ZERO);
-            verify(stockItemReader, never()).readItem(anyLong());
+            verify(itemReader, never()).readItem(anyLong());
         }
 
         @Test
@@ -256,7 +256,7 @@ class StockAdjustmentServiceTest {
                     StockAdjustmentReason.OTHER, " ", null)));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_ADJUSTMENT_MEMO_REQUIRED);
-            verify(stockItemReader, never()).readItem(anyLong());
+            verify(itemReader, never()).readItem(anyLong());
         }
 
         @Test

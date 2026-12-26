@@ -24,7 +24,7 @@ import com.preber.erpinventory.dashboard.api.dto.response.FieldOutboundKpiRespon
 import com.preber.erpinventory.dashboard.api.dto.response.FieldOutboundMovementResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.Stock;
@@ -71,7 +71,7 @@ class BranchFieldOutboundDashboardServiceTest {
     private StockMovementRepository stockMovementRepository;
 
     @Mock
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Mock
     private StockActorReader stockActorReader;
@@ -85,7 +85,7 @@ class BranchFieldOutboundDashboardServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BranchFieldOutboundDashboardService(stockMovementRepository, stockItemReader, stockActorReader,
+        service = new BranchFieldOutboundDashboardService(stockMovementRepository, itemReader, stockActorReader,
                 CLOCK);
     }
 
@@ -205,7 +205,7 @@ class BranchFieldOutboundDashboardServiceTest {
                 FieldOutboundReason.INSPECTION, 0L, FieldOutboundReason.OTHER, 0L));
         assertThat(response.movements()).isEmpty();
         assertThat(response.hasMore()).isFalse();
-        verifyNoInteractions(stockItemReader, stockActorReader);
+        verifyNoInteractions(itemReader, stockActorReader);
     }
 
     @Nested
@@ -222,7 +222,7 @@ class BranchFieldOutboundDashboardServiceTest {
         void mapsMovement() {
             Instant createdAt = TODAY_START.plusSeconds(7200);
             givenMovements(TODAY_START, List.of(movement(501L, brakePad, "WO-2026-0003", -2, 38_500, 7L, createdAt)));
-            given(stockItemReader.readItems(List.of(214L)))
+            given(itemReader.readItems(List.of(214L)))
                     .willReturn(Map.of(214L, item(214L, "BRK-PAD", "브레이크 패드", "SET")));
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
 
@@ -239,7 +239,7 @@ class BranchFieldOutboundDashboardServiceTest {
         @DisplayName("BRANCH_STAFF는 행 금액이 null이다")
         void hidesAmountForStaff() {
             givenMovements(TODAY_START, List.of(movement(501L, brakePad, "WO-2026-0003", -2, 38_500, 7L, TODAY_START)));
-            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of());
+            given(itemReader.readItems(anyCollection())).willReturn(Map.of());
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
 
             BranchFieldOutboundDashboardResponse response = service.getFieldOutbounds(DashboardPeriod.TODAY,
@@ -255,7 +255,7 @@ class BranchFieldOutboundDashboardServiceTest {
             givenMovements(TODAY_START, List.of(
                     movement(502L, engineOil, "WO-2026-0004", -1, 9_000, 7L, TODAY_START.plusSeconds(60)),
                     movement(501L, brakePad, "WO-2026-0003", -2, 38_500, 7L, TODAY_START)));
-            given(stockItemReader.readItems(List.of(215L, 214L)))
+            given(itemReader.readItems(List.of(215L, 214L)))
                     .willReturn(Map.of(214L, item(214L, "BRK-PAD", "브레이크 패드", "SET")));
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
 
@@ -276,7 +276,7 @@ class BranchFieldOutboundDashboardServiceTest {
                     movement(503L, brakePad, "WO-2026-0005", -1, 100, 7L, TODAY_START.plusSeconds(120)),
                     movement(502L, engineOil, "WO-2026-0004", -1, 100, 8L, TODAY_START.plusSeconds(60)),
                     movement(501L, brakePad, "WO-2026-0003", -1, 100, 7L, TODAY_START)));
-            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of());
+            given(itemReader.readItems(anyCollection())).willReturn(Map.of());
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
             given(stockActorReader.readActor(8L)).willReturn(actor(8L));
 
@@ -298,7 +298,7 @@ class BranchFieldOutboundDashboardServiceTest {
                 fetched.add(movement(id, brakePad, "WO-" + id, -1, 100, 7L, TODAY_START.plusSeconds(id)));
             }
             givenMovements(TODAY_START, fetched);
-            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of());
+            given(itemReader.readItems(anyCollection())).willReturn(Map.of());
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
 
             BranchFieldOutboundDashboardResponse response = service.getFieldOutbounds(DashboardPeriod.TODAY,
@@ -318,7 +318,7 @@ class BranchFieldOutboundDashboardServiceTest {
                 fetched.add(movement(id, brakePad, "WO-" + id, -1, 100, 7L, TODAY_START.plusSeconds(id)));
             }
             givenMovements(TODAY_START, fetched);
-            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of());
+            given(itemReader.readItems(anyCollection())).willReturn(Map.of());
             given(stockActorReader.readActor(7L)).willReturn(actor(7L));
 
             BranchFieldOutboundDashboardResponse response = service.getFieldOutbounds(DashboardPeriod.TODAY,
@@ -332,7 +332,7 @@ class BranchFieldOutboundDashboardServiceTest {
         @DisplayName("User 조회에 실패하면 USER_SERVICE_UNAVAILABLE을 그대로 전달한다")
         void propagatesUserFailure() {
             givenMovements(TODAY_START, List.of(movement(501L, brakePad, "WO-2026-0003", -1, 100, 7L, TODAY_START)));
-            given(stockItemReader.readItems(anyCollection())).willReturn(Map.of());
+            given(itemReader.readItems(anyCollection())).willReturn(Map.of());
             given(stockActorReader.readActor(7L)).willThrow(new StockException(StockErrorCode.USER_SERVICE_UNAVAILABLE));
 
             Throwable thrown = catchThrowable(() -> service.getFieldOutbounds(DashboardPeriod.TODAY, BRANCH_MANAGER));
@@ -350,7 +350,7 @@ class BranchFieldOutboundDashboardServiceTest {
 
         assertThat(thrown).isInstanceOfSatisfying(BusinessException.class, exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND));
-        verifyNoInteractions(stockMovementRepository, stockItemReader, stockActorReader);
+        verifyNoInteractions(stockMovementRepository, itemReader, stockActorReader);
     }
 
     @Test

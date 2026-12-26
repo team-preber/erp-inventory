@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class StockItemReader {
+public class ItemReader {
 
     // 한 번에 보내는 ID 수. 부품 일괄 조회는 상한이 없지만 요청 본문이 너무 커지지 않게 Item의 조회 단위에 맞춰 나눈다.
     private static final int BATCH_SIZE = 1000;

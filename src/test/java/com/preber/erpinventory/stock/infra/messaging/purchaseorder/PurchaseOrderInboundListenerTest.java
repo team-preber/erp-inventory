@@ -10,7 +10,7 @@ import com.preber.erpcommon.kafka.producer.ErpKafkaPublisher;
 import com.preber.erpcommon.testsupport.container.EnableKafkaTestContainer;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.infra.messaging.purchaseorder.dto.InboundLinePayload;
@@ -73,7 +73,7 @@ class PurchaseOrderInboundListenerTest {
     @Autowired
     private JdbcTemplate jdbc;
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private Warehouse warehouse;
     private long orderId;
@@ -110,7 +110,7 @@ class PurchaseOrderInboundListenerTest {
                 .containsEntry("aggregate_id", orderId)
                 .containsEntry("causation_id", command.eventId());
         // 전달할 사용자 토큰이 없으므로 Item을 부르지 않는다.
-        verifyNoInteractions(stockItemReader);
+        verifyNoInteractions(itemReader);
     }
 
     @Test

@@ -33,7 +33,7 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.detail.ItemStockFinder;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.count.StockCounter;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
@@ -99,7 +99,7 @@ class StockServiceTest {
     private StockMovementRepository stockMovementRepository;
 
     @Mock
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Mock
     private WarehouseRepository warehouseRepository;
@@ -116,7 +116,7 @@ class StockServiceTest {
         cachingContext.registerBean(StockOverviewReader.class,
                 () -> new StockOverviewReader(stockRepository, stockMovementRepository, CLOCK));
         cachingContext.refresh();
-        stockService = new StockService(stockRepository, stockItemReader, warehouseRepository,
+        stockService = new StockService(stockRepository, itemReader, warehouseRepository,
                 cachingContext.getBean(StockOverviewReader.class),
                 new ItemStockFinder(stockRepository, stockMovementRepository), cachingContext.getBean(StockCounter.class));
     }
@@ -169,7 +169,7 @@ class StockServiceTest {
             assertThat(response.getContent()).containsExactly(StockSummaryResponse.of(row));
             assertThat(response.getContent().getFirst().status()).isEqualTo(StockStatus.OUT_OF_STOCK);
             assertThat(response.getTotalElements()).isEqualTo(3);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
@@ -226,7 +226,7 @@ class StockServiceTest {
                     new StockSearchRequest(null, List.of(20L, 21L), null, null, null, null), BRANCH_MANAGER));
 
             assertErrorCode(thrown, WarehouseErrorCode.WAREHOUSE_NOT_FOUND);
-            verifyNoInteractions(stockRepository, stockItemReader);
+            verifyNoInteractions(stockRepository, itemReader);
         }
 
         @Test
@@ -262,7 +262,7 @@ class StockServiceTest {
         given(stockMovementRepository.countMatching(adjustmentCondition)).willReturn(3L);
 
         assertThat(stockService.getOverview(BRANCH_MANAGER)).isEqualTo(new StockOverviewResponse(4, 3, 2, 3));
-        verifyNoInteractions(stockItemReader);
+        verifyNoInteractions(itemReader);
     }
 
     @Test
@@ -291,7 +291,7 @@ class StockServiceTest {
         void composesDetail() {
             Stock first = stockWithId(101L, seoul, 214L, "ENG-OIL", 245, 0, 1);
             Stock second = stockWithId(102L, hqWithId(2L, "WH-HQ-002", "부산 창고"), 214L, "ENG-OIL", 5, 0, 1);
-            given(stockItemReader.readItem(214L)).willReturn(item(214, "ENG-OIL", "엔진오일", 50, false));
+            given(itemReader.readItem(214L)).willReturn(item(214, "ENG-OIL", "엔진오일", 50, false));
             given(stockRepository.findActiveWarehouseStocksOfItem(214L, null)).willReturn(List.of(first, second));
             given(stockMovementRepository.findRecentOfItem(214L, null, 5)).willReturn(List.of(withId(
                     movement(first, StockMovementType.ADJUST, StockReferenceType.MANUAL_ADJUSTMENT, 50), 501L,
@@ -315,7 +315,7 @@ class StockServiceTest {
         @Test
         @DisplayName("재고 행이 없으면 빈 배열과 합계 0이다")
         void returnsEmptyWhenNoStock() {
-            given(stockItemReader.readItem(214L)).willReturn(item(214, "ENG-OIL", "엔진오일", 50, true));
+            given(itemReader.readItem(214L)).willReturn(item(214, "ENG-OIL", "엔진오일", 50, true));
             given(stockRepository.findActiveWarehouseStocksOfItem(214L, 20L)).willReturn(List.of());
             given(stockMovementRepository.findRecentOfItem(214L, 20L, 5)).willReturn(List.of());
 
@@ -330,7 +330,7 @@ class StockServiceTest {
         @Test
         @DisplayName("부품이 없으면 STOCK_ITEM_NOT_FOUND이고 재고를 조회하지 않는다")
         void rejectsMissingItem() {
-            given(stockItemReader.readItem(214L)).willThrow(new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND));
+            given(itemReader.readItem(214L)).willThrow(new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND));
 
             Throwable thrown = catchThrowable(() -> stockService.getItemStock(214L, ADMIN));
 
@@ -356,7 +356,7 @@ class StockServiceTest {
                     BRANCH_MANAGER);
 
             assertThat(response).isEqualTo(new CurrentStockResponse(195, 3L));
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
@@ -418,7 +418,7 @@ class StockServiceTest {
 
             assertThat(response).containsExactly(
                     new StockQuantityInternalResponse(214L, 12), new StockQuantityInternalResponse(215L, 0));
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test

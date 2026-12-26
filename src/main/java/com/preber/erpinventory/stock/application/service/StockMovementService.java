@@ -10,7 +10,7 @@ import com.preber.erpinventory.stock.api.dto.request.StockMovementSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementResponseType;
@@ -52,7 +52,7 @@ public class StockMovementService {
     private static final long MAX_PERIOD_DAYS = 365;
 
     private final StockMovementRepository stockMovementRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final StockActorReader stockActorReader;
     private final Clock clock;
 
@@ -102,7 +102,7 @@ public class StockMovementService {
                 .filter(found -> scope.canAccess(found.getStock().getWarehouse().getId()))
                 .orElseThrow(() -> new StockException(StockErrorCode.STOCK_MOVEMENT_NOT_FOUND));
         Long itemId = movement.getStock().getItemId();
-        ItemResponse item = stockItemReader.readItems(List.of(itemId)).get(itemId);
+        ItemResponse item = itemReader.readItems(List.of(itemId)).get(itemId);
         UserResponse actor = stockActorReader.readActor(movement.getActorUserId());
         return StockMovementResponse.of(movement, item, actor, !user.branchStaff());
     }

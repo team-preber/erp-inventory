@@ -6,7 +6,7 @@ import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -52,7 +52,7 @@ public class FieldOutboundService {
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
     private final WarehouseRepository warehouseRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
@@ -88,7 +88,7 @@ public class FieldOutboundService {
     // 없는 부품은 404, 비활성 부품은 409다. 단가가 없으면 원장에 단가를 남길 수 없으므로 Item 응답 이상으로 보고 503이다.
     private Map<Long, ItemResponse> readActiveItems(List<FieldOutboundLineRequest> lines) {
         List<Long> itemIds = lines.stream().map(FieldOutboundLineRequest::itemId).toList();
-        Map<Long, ItemResponse> items = stockItemReader.readItems(itemIds);
+        Map<Long, ItemResponse> items = itemReader.readItems(itemIds);
         if (!items.keySet().containsAll(itemIds)) {
             throw new StockException(StockErrorCode.STOCK_ITEM_NOT_FOUND);
         }
@@ -105,7 +105,7 @@ public class FieldOutboundService {
     }
 
     private Map<Long, ItemResponse> readItemsForReplay(List<StockMovement> movements) {
-        return stockItemReader.readItems(movements.stream().map(movement -> movement.getStock().getItemId()).toList());
+        return itemReader.readItems(movements.stream().map(movement -> movement.getStock().getItemId()).toList());
     }
 
     private FieldOutboundResponse registerInTransaction(FieldOutboundRequest request, String idempotencyKey,

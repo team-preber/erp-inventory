@@ -8,7 +8,7 @@ import com.preber.erpinventory.dashboard.api.dto.response.FieldOutboundSummaryRe
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -44,7 +44,7 @@ public class BranchFieldOutboundDashboardService {
     private static final int MOVEMENT_LIMIT = 100;
 
     private final StockMovementRepository stockMovementRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final StockActorReader stockActorReader;
     private final Clock clock;
 
@@ -84,7 +84,7 @@ public class BranchFieldOutboundDashboardService {
         if (movements.isEmpty()) {
             return List.of();
         }
-        Map<Long, ItemResponse> items = stockItemReader.readItems(movements.stream()
+        Map<Long, ItemResponse> items = itemReader.readItems(movements.stream()
                 .map(movement -> movement.getStock().getItemId())
                 .toList());
         Map<Long, UserResponse> actors = readActors(movements);

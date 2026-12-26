@@ -16,7 +16,7 @@ import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.count.StockCounter;
 import com.preber.erpinventory.stock.application.detail.ItemStockFinder;
 import com.preber.erpinventory.stock.application.detail.ItemStockFinder.ItemStock;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
@@ -50,7 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class StockService {
 
     private final StockRepository stockRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final WarehouseRepository warehouseRepository;
     private final StockOverviewReader stockOverviewReader;
     private final ItemStockFinder itemStockFinder;
@@ -96,7 +96,7 @@ public class StockService {
         StockAccessScope scope = StockAccessScope.of(user);
 
         // 부품 기본 정보는 Item에서 읽고, 창고별 재고와 최근 이력은 권한 범위 안에서 조회한다.
-        ItemResponse item = stockItemReader.readItem(itemId);
+        ItemResponse item = itemReader.readItem(itemId);
         ItemStock itemStock = itemStockFinder.find(itemId, scope);
 
         return ItemStockResponse.of(item, itemStock.stocks(), itemStock.recentMovements());

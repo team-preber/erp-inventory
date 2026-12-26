@@ -13,7 +13,7 @@ import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.response.ItemStockResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.fixture.StockMovementFixture;
@@ -81,7 +81,7 @@ class StockDetailIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @MockitoBean
     private StockActorReader stockActorReader;
@@ -93,11 +93,11 @@ class StockDetailIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        given(stockItemReader.readItem(any())).willAnswer(invocation -> {
+        given(itemReader.readItem(any())).willAnswer(invocation -> {
             recordConnection();
             return ITEM;
         });
-        given(stockItemReader.readItems(any())).willAnswer(invocation -> {
+        given(itemReader.readItems(any())).willAnswer(invocation -> {
             recordConnection();
             return Map.of(ITEM_ID, ITEM);
         });
