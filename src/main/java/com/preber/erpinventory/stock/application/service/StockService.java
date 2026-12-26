@@ -14,11 +14,11 @@ import com.preber.erpinventory.stock.api.dto.response.StockQuantityInternalRespo
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.access.StockAccessScope;
 import com.preber.erpinventory.stock.application.count.StockCounter;
+import com.preber.erpinventory.stock.application.detail.ItemStockReader;
+import com.preber.erpinventory.stock.application.detail.ItemStockReader.ItemStock;
 import com.preber.erpinventory.stock.application.item.StockItemReader;
 import com.preber.erpinventory.stock.application.overview.StockOverviewReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
-import com.preber.erpinventory.stock.domain.model.StockMovement;
-import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockRepository;
 import com.preber.erpinventory.stock.domain.repository.StockSearchCondition;
 import com.preber.erpinventory.stock.domain.repository.StockSortField;
@@ -49,13 +49,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class StockService {
 
-    private static final int RECENT_MOVEMENT_LIMIT = 5;
-
     private final StockRepository stockRepository;
-    private final StockMovementRepository stockMovementRepository;
     private final StockItemReader stockItemReader;
     private final WarehouseRepository warehouseRepository;
     private final StockOverviewReader stockOverviewReader;
+    private final ItemStockReader itemStockReader;
     private final StockCounter stockCounter;
 
     // 재고 목록 조회 (IV-01)
@@ -92,18 +90,16 @@ public class StockService {
         return stockOverviewReader.read(StockAccessScope.of(user));
     }
 
-    // Item 응답을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 열지 않는다. 응답에 쓰는 창고는 재고, 이력과 함께 읽는다.
+    // Item 응답을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 열지 않는다. 재고와 이력은 ItemStockReader가 짧은 트랜잭션에서 읽는다.
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemStockResponse getItemStock(Long itemId, AuthenticatedUser user) {
         StockAccessScope scope = StockAccessScope.of(user);
 
         // 부품 기본 정보는 Item에서 읽고, 창고별 재고와 최근 이력은 권한 범위 안에서 조회한다.
         ItemResponse item = stockItemReader.readItem(itemId);
-        List<Stock> stocks = stockRepository.findActiveWarehouseStocksOfItem(itemId, scope.warehouseId());
-        List<StockMovement> movements =
-                stockMovementRepository.findRecentOfItem(itemId, scope.warehouseId(), RECENT_MOVEMENT_LIMIT);
+        ItemStock itemStock = itemStockReader.read(itemId, scope);
 
-        return ItemStockResponse.of(item, stocks, movements);
+        return ItemStockResponse.of(item, itemStock.stocks(), itemStock.recentMovements());
     }
 
     // 범위 검사를 창고 존재 확인보다 먼저 해 지점 역할에게 소속 외 창고의 존재 여부를 드러내지 않는다.

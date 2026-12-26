@@ -2,7 +2,10 @@ package com.preber.erpinventory.stock.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mockingDetails;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
@@ -36,9 +39,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** 부품별 재고 상세와 재고 이력 상세가 다른 서비스를 부르는 동안 DB 커넥션을 잡지 않는지 검증한다. */
+/** 부품별 재고 상세와 재고 이력 상세의 트랜잭션 범위와, 부품별 재고 상세가 재고와 이력을 같은 시점으로 읽는지 검증한다. */
 @SpringBootTest
 @EnablePostgresTestContainer
 @EnableRedisTestContainer
@@ -62,6 +69,9 @@ class StockDetailIntegrationTest {
     private StockRepository stockRepository;
 
     @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @MockitoSpyBean
     private StockMovementRepository stockMovementRepository;
 
     @Autowired
@@ -122,6 +132,34 @@ class StockDetailIntegrationTest {
         assertThat(connectionHeld).containsExactly(false);
         assertThat(detail.warehouses()).singleElement().extracting("warehouseName").isEqualTo("상세 창고");
         assertThat(detail.recentMovements()).singleElement().extracting("warehouseName").isEqualTo("상세 창고");
+    }
+
+    @Test
+    @DisplayName("부품별 재고 상세는 재고와 이력을 읽는 사이에 출고가 커밋돼도 두 값을 같은 시점으로 읽는다")
+    void readsStockAndMovementsFromSameSnapshot() {
+        doAnswer(invocation -> {
+            shipInOtherTransaction();
+            // 저장소가 프록시라 callRealMethod를 쓸 수 없어 스파이의 기본 동작으로 실제 저장소를 부른다.
+            return mockingDetails(stockMovementRepository).getMockCreationSettings().getDefaultAnswer()
+                    .answer(invocation);
+        }).when(stockMovementRepository).findRecentOfItem(any(), any(), anyInt());
+
+        ItemStockResponse detail = stockService.getItemStock(ITEM_ID, ADMIN);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM stock_movements WHERE stock_id = ?", Long.class, stock.getId())).isEqualTo(2);
+        assertThat(detail.totalCurrentQuantity()).isEqualTo(30);
+        assertThat(detail.recentMovements()).singleElement().extracting("id").isEqualTo(movement.getId());
+    }
+
+    private void shipInOtherTransaction() {
+        TransactionTemplate otherTransaction = new TransactionTemplate(transactionManager);
+        otherTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        otherTransaction.executeWithoutResult(status -> {
+            Stock shipped = stockRepository.findById(stock.getId()).orElseThrow();
+            stockMovementRepository.save(StockMovementFixture.fieldOutbound(shipped, -2, 1_000));
+            shipped.decrease(2);
+        });
     }
 
     @Test
