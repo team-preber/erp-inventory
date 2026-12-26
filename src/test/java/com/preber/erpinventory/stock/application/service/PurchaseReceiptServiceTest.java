@@ -20,7 +20,7 @@ import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.PurchaseReceiptRequest;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.PurchaseReceiptResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -71,7 +71,7 @@ class PurchaseReceiptServiceTest {
     private WarehouseRepository warehouseRepository;
 
     @Mock
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Mock
     private PlatformTransactionManager transactionManager;
@@ -85,7 +85,7 @@ class PurchaseReceiptServiceTest {
     @BeforeEach
     void setUp() {
         purchaseReceiptService = new PurchaseReceiptService(stockRepository, stockMovementRepository,
-                warehouseRepository, stockItemReader, new TransactionTemplate(transactionManager), eventPublisher);
+                warehouseRepository, itemReader, new TransactionTemplate(transactionManager), eventPublisher);
         warehouse = hqWithId(1L, "WH-HQ-001", "서울 창고");
     }
 
@@ -110,7 +110,7 @@ class PurchaseReceiptServiceTest {
         for (ItemResponse item : items) {
             found.put(item.id(), item);
         }
-        given(stockItemReader.readItems(anyCollection())).willReturn(found);
+        given(itemReader.readItems(anyCollection())).willReturn(found);
     }
 
     private void givenNotReceived() {
@@ -263,7 +263,7 @@ class PurchaseReceiptServiceTest {
 
             PurchaseReceiptResponse response = purchaseReceiptService.applyPurchaseReceipt(twoLines());
 
-            verifyNoInteractions(stockItemReader, stockRepository, warehouseRepository);
+            verifyNoInteractions(itemReader, stockRepository, warehouseRepository);
             verify(stockMovementRepository, never()).saveAllAndFlush(anyList());
             assertThat(response).isEqualTo(new PurchaseReceiptResponse(true, ORDER_ID, ORDER_NUMBER, 1L, APPLIED_AT,
                     List.of(new PurchaseReceiptMovementResponse(1, 214L, 200, 12, 212),
@@ -292,7 +292,7 @@ class PurchaseReceiptServiceTest {
                     request(List.of(line(1, 214L, 150)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
@@ -304,7 +304,7 @@ class PurchaseReceiptServiceTest {
             Throwable thrown = catchThrowable(() -> purchaseReceiptService.applyPurchaseReceipt(twoLines()));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_MISMATCH);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
     }
 
@@ -319,7 +319,7 @@ class PurchaseReceiptServiceTest {
                     request(List.of(line(1, 214L, 200), line(1, 215L, 50)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_LINE_DUPLICATED);
-            verifyNoInteractions(stockMovementRepository, stockItemReader, stockRepository, warehouseRepository);
+            verifyNoInteractions(stockMovementRepository, itemReader, stockRepository, warehouseRepository);
         }
 
         @Test
@@ -329,7 +329,7 @@ class PurchaseReceiptServiceTest {
                     request(List.of(line(1, 214L, 200), line(2, 214L, 50)))));
 
             assertErrorCode(thrown, StockErrorCode.PURCHASE_RECEIPT_LINE_DUPLICATED);
-            verifyNoInteractions(stockMovementRepository, stockItemReader, stockRepository, warehouseRepository);
+            verifyNoInteractions(stockMovementRepository, itemReader, stockRepository, warehouseRepository);
         }
 
         @Test
@@ -445,7 +445,7 @@ class PurchaseReceiptServiceTest {
             PurchaseReceiptResponse response = purchaseReceiptService.getPurchaseReceipt(15L);
 
             assertThat(response).isEqualTo(new PurchaseReceiptResponse(false, 15L, null, null, null, List.of()));
-            verifyNoInteractions(stockItemReader, stockRepository, warehouseRepository);
+            verifyNoInteractions(itemReader, stockRepository, warehouseRepository);
         }
 
         @Test
@@ -458,7 +458,7 @@ class PurchaseReceiptServiceTest {
             assertThat(response).isEqualTo(new PurchaseReceiptResponse(true, ORDER_ID, ORDER_NUMBER, 1L, APPLIED_AT,
                     List.of(new PurchaseReceiptMovementResponse(1, 214L, 200, 12, 212),
                             new PurchaseReceiptMovementResponse(2, 215L, 50, 0, 50))));
-            verifyNoInteractions(stockItemReader, stockRepository, warehouseRepository);
+            verifyNoInteractions(itemReader, stockRepository, warehouseRepository);
             verify(stockMovementRepository, never()).saveAllAndFlush(anyList());
         }
     }

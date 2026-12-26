@@ -6,7 +6,7 @@ import com.preber.erpinventory.global.time.BusinessDate;
 import com.preber.erpinventory.stock.api.dto.request.StockAdjustmentRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockSummaryResponse;
 import com.preber.erpinventory.stock.application.event.StockCreated;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -47,7 +47,7 @@ public class StockAdjustmentService {
     private final StockRepository stockRepository;
     private final StockMovementRepository stockMovementRepository;
     private final WarehouseRepository warehouseRepository;
-    private final StockItemReader stockItemReader;
+    private final ItemReader itemReader;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -55,7 +55,7 @@ public class StockAdjustmentService {
     public StockSummaryResponse adjust(StockAdjustmentRequest request, String idempotencyKey, AuthenticatedUser user) {
         request.adjustmentType().validateQuantity(request.quantity());
         request.reason().validateMemo(request.memo());
-        ItemResponse item = stockItemReader.readItem(request.itemId());
+        ItemResponse item = itemReader.readItem(request.itemId());
         String ledgerKey = IDEMPOTENCY_KEY_PREFIX + idempotencyKey;
 
         // TransactionTemplate으로 Item 호출을 트랜잭션 밖에서 끝낸 뒤 재고 변경과 원장 저장을 한 트랜잭션으로 묶는다.

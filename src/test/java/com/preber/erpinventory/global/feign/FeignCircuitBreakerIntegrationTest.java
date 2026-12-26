@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
 import com.preber.erpcommon.testsupport.container.EnableRedisTestContainer;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.exception.StockErrorCode;
 import com.preber.erpinventory.stock.exception.StockException;
@@ -56,7 +56,7 @@ class FeignCircuitBreakerIntegrationTest {
     private static final Map<String, AtomicInteger> callCounts = new ConcurrentHashMap<>();
 
     @Autowired
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Autowired
     private StockActorReader stockActorReader;
@@ -143,7 +143,7 @@ class FeignCircuitBreakerIntegrationTest {
     void separatesCircuitsByClient() {
         blockItemClient();
 
-        assertThat(stockItemReader.readCategoriesWithChildren(List.of(1L))).isEmpty();
+        assertThat(itemReader.readCategoriesWithChildren(List.of(1L))).isEmpty();
 
         assertThat(callCount(CATEGORIES_PATH)).isEqualTo(1);
         assertThat(stateOf("erp-item")).isEqualTo(CircuitBreaker.State.OPEN);
@@ -157,7 +157,7 @@ class FeignCircuitBreakerIntegrationTest {
         circuitBreakerRegistry.circuitBreaker("erp-item").transitionToHalfOpenState();
 
         for (int call = 0; call < 3; call++) {
-            assertThat(stockItemReader.readItems(List.of(1L))).isEmpty();
+            assertThat(itemReader.readItems(List.of(1L))).isEmpty();
         }
 
         assertThat(stateOf("erp-item")).isEqualTo(CircuitBreaker.State.CLOSED);
@@ -166,7 +166,7 @@ class FeignCircuitBreakerIntegrationTest {
     @Test
     @DisplayName("application.yaml의 실패율, 차단 시간, 시험 호출 수가 회로에 적용된다")
     void appliesConfiguredThresholds() {
-        stockItemReader.readItems(List.of(1L));
+        itemReader.readItems(List.of(1L));
 
         CircuitBreaker circuitBreaker = circuitBreakerRegistry.find("erp-item").orElseThrow();
 
@@ -184,7 +184,7 @@ class FeignCircuitBreakerIntegrationTest {
     }
 
     private void assertItemUnavailable() {
-        assertErrorCode(catchThrowable(() -> stockItemReader.readItems(List.of(1L))),
+        assertErrorCode(catchThrowable(() -> itemReader.readItems(List.of(1L))),
                 StockErrorCode.ITEM_SERVICE_UNAVAILABLE);
     }
 

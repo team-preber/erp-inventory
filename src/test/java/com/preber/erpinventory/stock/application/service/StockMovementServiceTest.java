@@ -25,7 +25,7 @@ import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.StockMovementSearchRequest;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.StockMovementSummaryResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.application.user.StockActorReader;
 import com.preber.erpinventory.stock.domain.model.Stock;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
@@ -78,7 +78,7 @@ class StockMovementServiceTest {
     private StockMovementRepository stockMovementRepository;
 
     @Mock
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     @Mock
     private StockActorReader stockActorReader;
@@ -92,7 +92,7 @@ class StockMovementServiceTest {
 
     @BeforeEach
     void setUp() {
-        stockMovementService = new StockMovementService(stockMovementRepository, stockItemReader, stockActorReader, CLOCK);
+        stockMovementService = new StockMovementService(stockMovementRepository, itemReader, stockActorReader, CLOCK);
     }
 
     private static StockMovementSummaryQueryDto row(long id, String itemName, StockMovementType type,
@@ -155,7 +155,7 @@ class StockMovementServiceTest {
                     .containsExactly("엔진오일", null);
             assertThat(page.getContent()).extracting(StockMovementSummaryResponse::movementType)
                     .containsExactly(StockMovementResponseType.OUTBOUND, StockMovementResponseType.FIELD_OUTBOUND);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test
@@ -249,7 +249,7 @@ class StockMovementServiceTest {
         @DisplayName("현장 출고는 단가와 수량 절댓값으로 금액을 계산하고 부품 정보를 붙인다")
         void returnsFieldOutboundWithAmount() {
             given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
-            given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of(215L, item(215, "BRK-PAD", "브레이크 패드")));
+            given(itemReader.readItems(List.of(215L))).willReturn(Map.of(215L, item(215, "BRK-PAD", "브레이크 패드")));
             given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_MANAGER);
@@ -265,7 +265,7 @@ class StockMovementServiceTest {
         @DisplayName("저장된 처리자 ID로 User에서 읽은 사번과 이름을 붙인다")
         void attachesActor() {
             given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
-            given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of());
+            given(itemReader.readItems(List.of(215L))).willReturn(Map.of());
             given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_MANAGER);
@@ -278,7 +278,7 @@ class StockMovementServiceTest {
         @DisplayName("BRANCH_STAFF에게는 금액 필드를 비운다(null)")
         void hidesAmountForBranchStaff() {
             given(stockMovementRepository.findWithStockById(502L)).willReturn(Optional.of(fieldOut));
-            given(stockItemReader.readItems(List.of(215L))).willReturn(Map.of());
+            given(itemReader.readItems(List.of(215L))).willReturn(Map.of());
             given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(502L, BRANCH_STAFF);
@@ -294,7 +294,7 @@ class StockMovementServiceTest {
             StockMovement inbound = withId(movement(seoulStock, StockMovementType.INBOUND,
                     StockReferenceType.PURCHASE_ORDER, 200), 401L, Instant.parse("2026-04-19T05:30:02Z"));
             given(stockMovementRepository.findWithStockById(401L)).willReturn(Optional.of(inbound));
-            given(stockItemReader.readItems(List.of(214L))).willReturn(Map.of());
+            given(itemReader.readItems(List.of(214L))).willReturn(Map.of());
             given(stockActorReader.readActor(1L)).willReturn(ACTOR);
 
             StockMovementResponse response = stockMovementService.getMovement(401L, ADMIN);
@@ -313,7 +313,7 @@ class StockMovementServiceTest {
             Throwable thrown = catchThrowable(() -> stockMovementService.getMovement(401L, BRANCH_STAFF));
 
             assertErrorCode(thrown, StockErrorCode.STOCK_MOVEMENT_NOT_FOUND);
-            verifyNoInteractions(stockItemReader, stockActorReader);
+            verifyNoInteractions(itemReader, stockActorReader);
         }
 
         @Test

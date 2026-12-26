@@ -17,7 +17,7 @@ import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.SalesOrderStockRequest;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockMovementResponse;
 import com.preber.erpinventory.stock.api.dto.response.SalesOrderStockResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.model.StockMovement;
 import com.preber.erpinventory.stock.domain.model.StockMovementType;
@@ -80,7 +80,7 @@ class SalesOrderStockServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private final Set<Long> missingItemIds = new HashSet<>();
 
@@ -102,7 +102,7 @@ class SalesOrderStockServiceTest {
         saveStock(hqWarehouse, secondItemId, 30);
 
         // 없는 부품으로 지정한 ID만 빼고, 비활성 부품으로 돌려준다(입고는 비활성 부품도 반영한다).
-        given(stockItemReader.readItems(anyCollection())).willAnswer(invocation -> {
+        given(itemReader.readItems(anyCollection())).willAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, ItemResponse> items = new HashMap<>();
             for (Long id : ids) {
@@ -382,7 +382,7 @@ class SalesOrderStockServiceTest {
         @Test
         @DisplayName("Item 서비스 장애면 ITEM_SERVICE_UNAVAILABLE이고 재고를 바꾸지 않는다")
         void rejectsItemServiceFailure() {
-            given(stockItemReader.readItems(anyCollection()))
+            given(itemReader.readItems(anyCollection()))
                     .willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
 
             assertErrorCode(catchThrowable(() -> salesOrderStockService.receive(receipt())),
@@ -409,7 +409,7 @@ class SalesOrderStockServiceTest {
             assertErrorCode(catchThrowable(() -> salesOrderStockService.receive(
                             request(branchWarehouse, null, line(1, firstItemId, 1), line(1, secondItemId, 1)))),
                     StockErrorCode.SALES_ORDER_LINE_DUPLICATED);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
 
             SalesOrderStockRequest unknown = new SalesOrderStockRequest(salesOrderId, ORDER_NUMBER, Long.MAX_VALUE,
                     ACTOR_ID, null, receipt().lines());
@@ -444,7 +444,7 @@ class SalesOrderStockServiceTest {
             assertThat(jdbcTemplate.queryForList("SELECT item_sku FROM stocks WHERE warehouse_id = ? ORDER BY item_id",
                     String.class, branchWarehouse.getId()))
                     .containsExactly("SKU-" + firstItemId, "SKU-" + secondItemId);
-            verifyNoInteractions(stockItemReader);
+            verifyNoInteractions(itemReader);
         }
 
         @Test

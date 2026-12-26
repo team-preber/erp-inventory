@@ -13,7 +13,7 @@ import com.preber.erpinventory.dashboard.api.dto.response.LowStockItemResponse;
 import com.preber.erpinventory.global.security.AuthenticatedUser;
 import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.response.StockStatus;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.repository.ItemOutboundQuantityQueryDto;
 import com.preber.erpinventory.stock.domain.repository.StockMovementRepository;
 import com.preber.erpinventory.stock.domain.repository.StockQueryDto;
@@ -53,13 +53,13 @@ class BranchLowStockDashboardServiceTest {
     private StockMovementRepository stockMovementRepository;
 
     @Mock
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private BranchLowStockDashboardService service;
 
     @BeforeEach
     void setUp() {
-        service = new BranchLowStockDashboardService(stockRepository, stockMovementRepository, stockItemReader, CLOCK);
+        service = new BranchLowStockDashboardService(stockRepository, stockMovementRepository, itemReader, CLOCK);
     }
 
     private static StockQueryDto row(long stockId, long itemId, long currentQuantity) {
@@ -72,7 +72,7 @@ class BranchLowStockDashboardServiceTest {
 
     private void givenRows(List<StockQueryDto> rows, Map<Long, ItemResponse> items) {
         given(stockRepository.findActiveWarehouseRows(20L, null)).willReturn(rows);
-        given(stockItemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList())).willReturn(items);
+        given(itemReader.readItems(rows.stream().map(StockQueryDto::itemId).toList())).willReturn(items);
     }
 
     @Nested
@@ -208,7 +208,7 @@ class BranchLowStockDashboardServiceTest {
     @DisplayName("Item 조회에 실패하면 ITEM_SERVICE_UNAVAILABLE을 그대로 전달한다")
     void propagatesItemFailure() {
         given(stockRepository.findActiveWarehouseRows(20L, null)).willReturn(List.of(row(11L, 101L, 0)));
-        given(stockItemReader.readItems(anyCollection()))
+        given(itemReader.readItems(anyCollection()))
                 .willThrow(new StockException(StockErrorCode.ITEM_SERVICE_UNAVAILABLE));
 
         Throwable thrown = catchThrowable(() -> service.getLowStocks(BRANCH_STAFF));
@@ -226,6 +226,6 @@ class BranchLowStockDashboardServiceTest {
 
         assertThat(thrown).isInstanceOfSatisfying(BusinessException.class, exception ->
                 assertThat(exception.getErrorCode()).isEqualTo(WarehouseErrorCode.BRANCH_WAREHOUSE_NOT_FOUND));
-        verifyNoInteractions(stockRepository, stockMovementRepository, stockItemReader);
+        verifyNoInteractions(stockRepository, stockMovementRepository, itemReader);
     }
 }

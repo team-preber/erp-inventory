@@ -14,7 +14,7 @@ import com.preber.erpinventory.global.security.Role;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundLineRequest;
 import com.preber.erpinventory.stock.api.dto.request.FieldOutboundRequest;
 import com.preber.erpinventory.stock.api.dto.response.FieldOutboundResponse;
-import com.preber.erpinventory.stock.application.item.StockItemReader;
+import com.preber.erpinventory.stock.application.item.ItemReader;
 import com.preber.erpinventory.stock.domain.fixture.StockFixture;
 import com.preber.erpinventory.stock.domain.model.FieldOutboundReason;
 import com.preber.erpinventory.stock.domain.model.StockInputMethod;
@@ -74,7 +74,7 @@ class FieldOutboundConcurrencyTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private StockItemReader stockItemReader;
+    private ItemReader itemReader;
 
     private final List<Long> warehouseIds = new ArrayList<>();
     private Warehouse warehouse;
@@ -90,7 +90,7 @@ class FieldOutboundConcurrencyTest {
         firstItemId = IDS.incrementAndGet();
         secondItemId = IDS.incrementAndGet();
 
-        given(stockItemReader.readItems(anyCollection())).willAnswer(invocation -> {
+        given(itemReader.readItems(anyCollection())).willAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, ItemResponse> items = new HashMap<>();
             for (Long id : ids) {
